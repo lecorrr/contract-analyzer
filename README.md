@@ -134,7 +134,7 @@ Settings come from environment variables or `.env`, and are validated at startup
 
 | Variable | |
 |---|---|
-| `LLM_PROVIDER`, `EMBEDDING_PROVIDER` | `openai`, `anthropic` or `gemini` (embeddings: `openai` or `gemini`). |
+| `LLM_PROVIDER`, `EMBEDDING_PROVIDER` | `openai`, `anthropic` or `gemini` (embeddings: `openai` or `gemini`). Stored vectors come from the embedding model, so changing it later needs a new `QDRANT_COLLECTION` and the contracts processed again. |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | Each key that is set makes that provider available. |
 | `DATABASE_URL`, `MIGRATIONS_DATABASE_URL` | The application role and the schema owner (see `deploy/postgres/roles.sql`). |
 | `REDIS_URL`, `QDRANT_URL` | Job queue, cache and rate limits; vector index. |
