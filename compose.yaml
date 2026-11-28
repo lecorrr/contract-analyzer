@@ -18,8 +18,10 @@ x-app: &app
   restart: unless-stopped
   logging: *logging
 
+x-database-url: &database-url postgresql+asyncpg://ca_app:${CA_APP_PASSWORD:?set CA_APP_PASSWORD in .env}@postgres:5432/contract_analyzer
+
 x-app-environment: &app-environment
-  DATABASE_URL: postgresql+asyncpg://ca_app:${CA_APP_PASSWORD:?set CA_APP_PASSWORD in .env}@postgres:5432/contract_analyzer
+  DATABASE_URL: *database-url
   REDIS_URL: redis://redis:6379/0
   QDRANT_URL: http://qdrant:6333
   WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:?set WEBHOOK_SECRET_KEY in .env}
@@ -38,6 +40,7 @@ x-app-environment: &app-environment
   RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-}
   QUESTION_RATE_LIMIT_PER_MINUTE: ${QUESTION_RATE_LIMIT_PER_MINUTE:-}
   MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-}
+  WEBHOOK_ALLOW_PRIVATE_URLS: ${WEBHOOK_ALLOW_PRIVATE_URLS:-}
 
 services:
   postgres:
@@ -148,6 +151,23 @@ services:
       retries: 6
       start_period: 15s
     mem_limit: 768m
+
+  smoke:
+    <<: *app
+    profiles: [smoke]
+    entrypoint: ["python", "-m", "smoke"]
+    working_dir: /opt
+    volumes:
+      - ./scripts/smoke:/opt/smoke:ro
+    environment:
+      DATABASE_URL: *database-url
+    depends_on:
+      api:
+        condition: service_healthy
+      worker:
+        condition: service_healthy
+    restart: "no"
+    mem_limit: 256m
 
 volumes:
   postgres-data:

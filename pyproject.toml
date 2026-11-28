@@ -84,12 +84,13 @@ max-args = 8
 "tests/**" = ["S101", "S105", "S106", "S603", "PLR0913"]
 "src/contract_analyzer/cli.py" = ["T20"]
 "evals/**" = ["T20"]
+"scripts/**" = ["T20", "S603"]
 
 [tool.mypy]
 strict = true
 python_version = "3.13"
 plugins = ["pydantic.mypy"]
-files = ["src", "tests", "evals"]
+files = ["src", "tests", "evals", "scripts"]
 
 [[tool.mypy.overrides]]
 module = ["asyncpg", "snowballstemmer", "docx.*", "tabulate"]

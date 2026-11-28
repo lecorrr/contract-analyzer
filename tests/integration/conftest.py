@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import asyncpg
 import httpx
@@ -57,15 +57,19 @@ async def database() -> DatabaseUrls:
         await admin.execute(f"CREATE DATABASE {TEST_DATABASE}")
     finally:
         await admin.close()
+    # The roles are per server: on one that already has them (the Compose one), their
+    # passwords stay what they are, so the tests must be told them.
+    owner_password = os.environ.get("TEST_OWNER_PASSWORD") or "ca_owner"
+    app_password = os.environ.get("TEST_APP_PASSWORD") or "ca_app"
     roles_sql = ROOT / "deploy" / "postgres" / "roles.sql"
     await _run(
         psql,
         admin_url,
         "--quiet",
         "-v",
-        "owner_password=ca_owner",
+        f"owner_password={owner_password}",
         "-v",
-        "app_password=ca_app",
+        f"app_password={app_password}",
         "-v",
         f"database={TEST_DATABASE}",
         "-f",
@@ -74,8 +78,8 @@ async def database() -> DatabaseUrls:
     location = urlsplit(admin_url)
     server = f"{location.hostname}:{location.port or 5432}/{TEST_DATABASE}"
     urls = DatabaseUrls(
-        owner=f"postgresql+asyncpg://ca_owner:ca_owner@{server}",
-        app=f"postgresql+asyncpg://ca_app:ca_app@{server}",
+        owner=f"postgresql+asyncpg://ca_owner:{quote(owner_password, safe='')}@{server}",
+        app=f"postgresql+asyncpg://ca_app:{quote(app_password, safe='')}@{server}",
     )
     await _run(
         sys.executable,

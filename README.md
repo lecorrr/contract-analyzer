@@ -48,16 +48,28 @@ covers the modules, the data flow, tenant isolation and the threat model.
 
 ## Quick start
 
-Needs Docker with Compose and an API key for one of the providers.
+Needs Docker with Compose and an OpenAI or Gemini API key. Embeddings need one of those two;
+an Anthropic key can be added for comparing extractions.
 
 ```sh
-cp .env.example .env          # set the passwords, WEBHOOK_SECRET_KEY and a provider key
-docker compose up --build --detach
-docker compose run --rm api create-tenant "Acme Legal"      # prints the tenant id
-docker compose run --rm api create-key <tenant-id>          # prints the API key, once
+make env      # writes .env with generated passwords and keys; add your provider key to it
+make up       # builds the image, starts PostgreSQL, Redis, Qdrant, migrations, API and worker
+make smoke    # checks every component end to end against the running stack
 ```
 
+`make smoke` creates its own tenants and keys, uploads sample contracts as text, DOCX and
+PDF (one long enough to need excerpts), and checks extraction against what the samples say,
+evidence offsets, search, plain and streamed questions, every provider that has a key,
+corrections, signed webhooks, the MCP server, tenant isolation, scopes, rate limits, budgets,
+usage, metrics, deletion and key revocation. It prints one line per check and exits non-zero
+if any failed; a model reading a sample differently is a warning. A run takes a few minutes
+and a few cents of tokens with the default models.
+
+To use the API by hand:
+
 ```sh
+docker compose run --rm api create-tenant "Acme Legal"      # prints the tenant id
+docker compose run --rm api create-key <tenant-id>          # prints the API key, once
 export KEY=ca_...
 curl -H "Authorization: Bearer $KEY" -F file=@agreement.pdf http://127.0.0.1:8000/v1/contracts
 curl -H "Authorization: Bearer $KEY" http://127.0.0.1:8000/v1/contracts/<contract-id>
@@ -66,7 +78,8 @@ curl -N -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
   http://127.0.0.1:8000/v1/questions/stream
 ```
 
-The OpenAPI reference is served at http://127.0.0.1:8000/docs.
+The OpenAPI reference is served at http://127.0.0.1:8000/docs. `make down` stops the stack
+and keeps its data; `docker compose down --volumes` removes the data too.
 
 ## API
 
@@ -139,6 +152,10 @@ make services    # PostgreSQL, Redis and Qdrant from compose.yaml, on localhost
 make check       # format, lint, import rules, mypy --strict, tests with branch coverage
 ```
 
+`make check` runs the integration tests against those services, using the passwords in
+`.env`. Host ports can be moved with `POSTGRES_PORT`, `REDIS_PORT`, `QDRANT_PORT` and
+`API_PORT` in `.env` when something else already listens on them.
+
 The integration tests run against the real PostgreSQL, Redis and Qdrant: they skip when
 those are not configured and fail when they are missing in CI. Model providers are replaced
 by scripted fakes and by the official SDKs talking to a mocked transport.
@@ -156,6 +173,7 @@ src/contract_analyzer/
   cli.py       entry point
   migrations/  Alembic
 evals/         evaluation on CUAD
+scripts/smoke/ end-to-end check of a running stack (make smoke)
 ```
 
 ## Evaluation

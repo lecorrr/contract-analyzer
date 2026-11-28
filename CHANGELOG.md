@@ -20,3 +20,4 @@ follow [Semantic Versioning](https://semver.org/).
 - MCP server over the REST API.
 - Evaluation on the CUAD test split with code graders.
 - Docker image, Compose stack and CI with real PostgreSQL, Redis and Qdrant.
+- `make smoke`: an end-to-end check of every component of a running stack.

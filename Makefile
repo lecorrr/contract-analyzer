@@ -1,12 +1,17 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format check test services services-down eval-data
+.PHONY: help install format check test env up down smoke services services-down eval-data
 
 -include .env
 POSTGRES_PORT ?= 5432
+REDIS_PORT ?= 6379
+QDRANT_PORT ?= 6333
 TEST_DATABASE_ADMIN_URL ?= postgresql://postgres:$(POSTGRES_PASSWORD)@localhost:$(POSTGRES_PORT)/postgres
-TEST_REDIS_URL ?= redis://localhost:6379/15
-TEST_QDRANT_URL ?= http://localhost:6333
-export TEST_DATABASE_ADMIN_URL TEST_REDIS_URL TEST_QDRANT_URL
+TEST_REDIS_URL ?= redis://localhost:$(REDIS_PORT)/15
+TEST_QDRANT_URL ?= http://localhost:$(QDRANT_PORT)
+# The Compose database already has the roles, with the passwords from .env.
+TEST_OWNER_PASSWORD ?= $(CA_OWNER_PASSWORD)
+TEST_APP_PASSWORD ?= $(CA_APP_PASSWORD)
+export TEST_DATABASE_ADMIN_URL TEST_REDIS_URL TEST_QDRANT_URL TEST_OWNER_PASSWORD TEST_APP_PASSWORD
 
 CUAD_URL := https://github.com/TheAtticusProject/cuad/raw/main/data.zip
 CUAD_SHA256 := f8161d18bea4e9c05e78fa6dda61c19c846fb8087ea969c172753bc2f45b999a
@@ -17,6 +22,10 @@ help:
 	@echo "format         format and auto-fix lint findings"
 	@echo "check          everything CI runs: format, lint, import rules, types, tests, coverage"
 	@echo "test           tests only (integration tests need 'make services')"
+	@echo "env            write .env with generated passwords and keys (then add a provider key)"
+	@echo "up             build the image and start the whole stack"
+	@echo "down           stop the stack (data volumes are kept)"
+	@echo "smoke          end-to-end check of the running stack, every component"
 	@echo "services       start PostgreSQL, Redis and Qdrant from compose.yaml"
 	@echo "services-down  stop them (data volumes are kept)"
 	@echo "eval-data      download and verify the CUAD dataset for evals/"
@@ -38,6 +47,26 @@ check:
 
 test:
 	uv run pytest
+
+env:
+	@test ! -e .env || { echo ".env exists; move it away to generate a new one"; exit 1; }
+	sed -e "s|^POSTGRES_PASSWORD=$$|POSTGRES_PASSWORD=$$(openssl rand -hex 24)|" \
+	    -e "s|^CA_OWNER_PASSWORD=$$|CA_OWNER_PASSWORD=$$(openssl rand -hex 24)|" \
+	    -e "s|^CA_APP_PASSWORD=$$|CA_APP_PASSWORD=$$(openssl rand -hex 24)|" \
+	    -e "s|^WEBHOOK_SECRET_KEY=$$|WEBHOOK_SECRET_KEY=$$(openssl rand -base64 32)|" \
+	    -e "s|^# WEBHOOK_ALLOW_PRIVATE_URLS=false$$|WEBHOOK_ALLOW_PRIVATE_URLS=true|" \
+	    .env.example > .env
+	chmod 600 .env
+	@echo "Wrote .env. Add OPENAI_API_KEY or GEMINI_API_KEY and set LLM_PROVIDER and EMBEDDING_PROVIDER to match."
+
+up:
+	docker compose up --build --detach
+
+down:
+	docker compose down
+
+smoke:
+	docker compose run --rm smoke
 
 services:
 	docker compose up --detach --wait postgres redis qdrant
