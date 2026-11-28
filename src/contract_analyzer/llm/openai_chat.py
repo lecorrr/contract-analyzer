@@ -25,6 +25,9 @@ from contract_analyzer.llm.types import (
 )
 
 _TRANSIENT_STATUS = frozenset({408, 409, 429})
+# OpenAI answers 429 both for rate limits and for an empty prepaid balance; only the first
+# goes away by waiting.
+_OUT_OF_CREDIT = frozenset({"insufficient_quota", "credit_balance_exhausted"})
 
 
 class OpenAIChatModel:
@@ -153,8 +156,10 @@ def _usage(usage: CompletionUsage | None) -> Usage:
 
 def _provider_error(error: openai.APIError) -> ProviderError:
     if isinstance(error, openai.APIStatusError):
-        transient = error.status_code in _TRANSIENT_STATUS or error.status_code >= 500
+        out_of_credit = error.code in _OUT_OF_CREDIT or error.type in _OUT_OF_CREDIT
+        retryable = error.status_code in _TRANSIENT_STATUS or error.status_code >= 500
         return ProviderError(
-            f"openai: HTTP {error.status_code}: {error.message}", transient=transient
+            f"openai: HTTP {error.status_code}: {error.message}",
+            transient=retryable and not out_of_credit,
         )
     return ProviderError(f"openai: {error.message}", transient=True)

@@ -201,6 +201,17 @@ class TestOpenAI:
             )
         assert raised.value.transient is transient
 
+    @pytest.mark.parametrize("code", ["insufficient_quota", "credit_balance_exhausted"])
+    async def test_running_out_of_credit_is_not_worth_retrying(self, code: str) -> None:
+        body = {"error": {"message": "You exceeded your current quota", "type": code, "code": code}}
+        recorder = Recorder(lambda _: reply(429, body))
+
+        with pytest.raises(ProviderError, match="exceeded your current quota") as raised:
+            await openai_model(recorder).generate_structured(
+                system="s", messages=[Message.user("t")], schema=Verdict, max_output_tokens=10
+            )
+        assert raised.value.transient is False
+
     async def test_stream_yields_text_then_the_tool_calls_and_usage(self) -> None:
         recorder = Recorder(
             lambda _: sse(
