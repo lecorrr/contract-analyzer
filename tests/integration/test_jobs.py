@@ -1,0 +1,98 @@
+import json
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from contract_analyzer.core.errors import ProviderError
+from tests.factories import terms_payload
+from tests.integration.conftest import Harness, Tenant
+from tests.integration.test_contracts_api import upload
+
+
+async def subscribe(harness: Harness, tenant: Tenant, events: list[str]) -> str:
+    response = await harness.client.post(
+        "/v1/webhooks",
+        json={"url": "https://hooks.example.com/x", "events": events},
+        headers=tenant.headers,
+    )
+    endpoint_id: str = response.json()["id"]
+    return endpoint_id
+
+
+async def test_a_transient_provider_error_is_retried_by_the_worker(harness: Harness) -> None:
+    tenant = await harness.tenant()
+    harness.chat.structured.extend([ProviderError("HTTP 429", transient=True), terms_payload()])
+    created = await harness.client.post("/v1/contracts", files=upload(), headers=tenant.headers)
+
+    await harness.run_jobs()
+    # arq deferred the retry by 30 seconds; make it due now.
+    await _make_deferred_jobs_due(harness)
+    await harness.run_jobs()
+
+    detail = (await harness.client.get(created.headers["location"], headers=tenant.headers)).json()
+    assert detail["status"] == "ready"
+
+
+async def test_a_permanent_error_fails_the_run_and_notifies(harness: Harness) -> None:
+    tenant = await harness.tenant()
+    await subscribe(harness, tenant, ["extraction.failed"])
+    harness.chat.structured.append(ProviderError("HTTP 401: invalid key", transient=False))
+
+    created = await harness.client.post("/v1/contracts", files=upload(), headers=tenant.headers)
+    await harness.run_jobs()
+
+    detail = (await harness.client.get(created.headers["location"], headers=tenant.headers)).json()
+    assert detail["status"] == "failed"
+    assert detail["error"] == "HTTP 401: invalid key"
+    assert detail["extractions"][0]["status"] == "failed"
+    (request,) = harness.receiver.requests
+    assert json.loads(request.content)["type"] == "extraction.failed"
+
+
+async def test_a_failed_delivery_is_retried_by_the_dispatcher(
+    harness: Harness, owner_engine: AsyncEngine
+) -> None:
+    tenant = await harness.tenant()
+    endpoint_id = await subscribe(harness, tenant, ["extraction.succeeded"])
+    harness.receiver.statuses.append(500)
+    harness.chat.structured.append(terms_payload())
+    await harness.client.post("/v1/contracts", files=upload(), headers=tenant.headers)
+    await harness.run_jobs()
+
+    deliveries_url = f"/v1/webhooks/{endpoint_id}/deliveries"
+    (first,) = (await harness.client.get(deliveries_url, headers=tenant.headers)).json()
+    assert (first["status"], first["attempts"], first["last_status_code"]) == ("pending", 1, 500)
+    retry_at = datetime.fromisoformat(first["next_attempt_at"])
+    assert timedelta(seconds=25) < retry_at - datetime.now(UTC) <= timedelta(seconds=31)
+
+    async with owner_engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE webhook_deliveries SET next_attempt_at = now() - interval '1 second'")
+        )
+    sent = await harness.container.webhook_sender.dispatch_due()
+
+    (retried,) = (await harness.client.get(deliveries_url, headers=tenant.headers)).json()
+    assert sent == 1
+    assert (retried["status"], retried["attempts"]) == ("delivered", 2)
+    assert len(harness.receiver.requests) == 2
+    assert harness.receiver.requests[0].headers["webhook-id"] == retried["event_id"]
+
+
+async def test_the_dispatcher_ignores_deliveries_that_are_not_due(harness: Harness) -> None:
+    tenant = await harness.tenant()
+    await subscribe(harness, tenant, ["extraction.succeeded"])
+    harness.receiver.statuses.append(503)
+    harness.chat.structured.append(terms_payload())
+    await harness.client.post("/v1/contracts", files=upload(), headers=tenant.headers)
+    await harness.run_jobs()
+
+    assert await harness.container.webhook_sender.dispatch_due() == 0
+    assert len(harness.receiver.requests) == 1
+
+
+async def _make_deferred_jobs_due(harness: Harness) -> None:
+    redis = harness.container.redis
+    queued = await redis.zrange("arq:queue", 0, -1, withscores=True)
+    for job_id, _ in queued:
+        await redis.zadd("arq:queue", {job_id: 0})

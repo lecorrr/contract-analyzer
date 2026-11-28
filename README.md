@@ -1,0 +1,179 @@
+# contract-analyzer
+
+[![CI](https://github.com/lecorrr/contract-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/lecorrr/contract-analyzer/actions/workflows/ci.yml)
+
+A multi-tenant API that extracts key terms from commercial contracts with an LLM and keeps
+only what it can verify: every value comes with a quote, and a value whose quote is not in
+the document is reported as unverified instead of found. It also answers questions across
+a tenant's contracts, streaming the answer with numbered citations, and tells clients when
+an extraction is done through signed webhooks.
+
+- PDF, DOCX and text uploads; indexing and extraction run in a background worker.
+- 13 fields: parties, agreement, effective and expiration dates, governing law, auto-renewal
+  and its notice period, termination for convenience, anti-assignment, change of control,
+  non-compete, exclusivity, liability cap.
+- OpenAI, Anthropic and Gemini through their official SDKs with structured output. Any
+  extraction can be re-run with another provider and the runs compared.
+- Hybrid retrieval in Qdrant (embeddings plus BM25 sparse vectors, fused with RRF) for long
+  contracts and for the question assistant.
+- Questions answered by a bounded tool-calling loop, streamed as Server-Sent Events.
+- PostgreSQL row-level security per tenant, scoped API keys, rate limits, monthly cost budgets.
+- Webhooks signed per [Standard Webhooks](https://www.standardwebhooks.com/), delivered from
+  an outbox with retries.
+- An [MCP](https://modelcontextprotocol.io) server that exposes the API to MCP clients.
+- An evaluation on [CUAD](https://www.atticusprojectai.org/cuad), contracts labelled by
+  lawyers, graded by code.
+
+## How it works
+
+```mermaid
+flowchart LR
+    client[Client or MCP server] -->|REST, SSE| api[API: FastAPI]
+    api --> pg[(PostgreSQL)]
+    api -->|jobs| redis[(Redis)]
+    redis --> worker[Worker: arq]
+    worker --> pg
+    worker --> qdrant[(Qdrant)]
+    api --> qdrant
+    api --> llm[OpenAI, Anthropic, Gemini]
+    worker --> llm
+    worker -->|signed webhooks| receiver[Client endpoint]
+```
+
+An upload is parsed in the API, stored, and queued. The worker splits the text along its
+headings, indexes the chunks, and asks the model for the terms: the whole contract when it
+fits the token budget, otherwise the first page plus the passages retrieved for each field.
+Each answer is checked against the text before it is saved. [ARCHITECTURE.md](ARCHITECTURE.md)
+covers the modules, the data flow, tenant isolation and the threat model.
+
+## Quick start
+
+Needs Docker with Compose and an API key for one of the providers.
+
+```sh
+cp .env.example .env          # set the passwords, WEBHOOK_SECRET_KEY and a provider key
+docker compose up --build --detach
+docker compose run --rm api create-tenant "Acme Legal"      # prints the tenant id
+docker compose run --rm api create-key <tenant-id>          # prints the API key, once
+```
+
+```sh
+export KEY=ca_...
+curl -H "Authorization: Bearer $KEY" -F file=@agreement.pdf http://127.0.0.1:8000/v1/contracts
+curl -H "Authorization: Bearer $KEY" http://127.0.0.1:8000/v1/contracts/<contract-id>
+curl -N -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"question": "Which contracts renew automatically, and with how much notice?"}' \
+  http://127.0.0.1:8000/v1/questions/stream
+```
+
+The OpenAPI reference is served at http://127.0.0.1:8000/docs.
+
+## API
+
+All `/v1` routes take `Authorization: Bearer <key>`; errors are RFC 9457 problem details
+with a machine-readable `code`.
+
+| Route | Scope | |
+|---|---|---|
+| `POST /v1/contracts` | `contracts:write` | Upload a file (multipart field `file`). The same file again returns the existing contract. |
+| `GET /v1/contracts` | `contracts:read` | Newest first, cursor pagination. |
+| `GET /v1/contracts/{id}` | `contracts:read` | Status, terms with their evidence, extraction history. |
+| `DELETE /v1/contracts/{id}` | `contracts:write` | Deletes the contract and its vectors. |
+| `POST /v1/contracts/{id}/extractions` | `contracts:write` | Re-run the extraction, optionally with another provider. |
+| `GET /v1/contracts/{id}/extractions` | `contracts:read` | Runs with model, prompt version, tokens and cost. |
+| `POST /v1/contracts/{id}/corrections` | `contracts:write` | A reviewer's correction to one field; exported as evaluation cases. |
+| `POST /v1/search` | `contracts:read` | Hybrid search over the tenant's contracts. |
+| `POST /v1/questions` | `questions:ask` | An answer with citations. |
+| `POST /v1/questions/stream` | `questions:ask` | The same as SSE events: `tool`, `delta`, `done`, `error`. |
+| `POST, GET /v1/webhooks`, `DELETE /v1/webhooks/{id}` | `webhooks:manage` | Endpoints for `extraction.succeeded` and `extraction.failed`. |
+| `GET /v1/webhooks/{id}/deliveries` | `webhooks:manage` | Delivery attempts and their outcome. |
+| `GET /v1/usage` | `contracts:read` | This month's tokens and cost against the budget. |
+| `GET /health/live`, `/health/ready`, `/metrics` | none | Probes and Prometheus metrics. |
+
+The admin commands (`create-tenant`, `create-key`, `revoke-key`, `export-corrections`) are
+subcommands of `contract-analyzer`; `contract-analyzer --help` lists them.
+
+### MCP
+
+`contract-analyzer-mcp` is a stdio MCP server with the tools `list_contracts`,
+`get_contract`, `search_contracts` and `ask`. It calls the REST API with a key, so it has
+exactly that key's scopes:
+
+```json
+{
+  "mcpServers": {
+    "contracts": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/lecorrr/contract-analyzer", "contract-analyzer-mcp"],
+      "env": {
+        "CONTRACT_ANALYZER_URL": "http://127.0.0.1:8000",
+        "CONTRACT_ANALYZER_API_KEY": "ca_..."
+      }
+    }
+  }
+}
+```
+
+## Configuration
+
+Settings come from environment variables or `.env`, and are validated at startup;
+[.env.example](.env.example) lists them with their defaults.
+
+| Variable | |
+|---|---|
+| `LLM_PROVIDER`, `EMBEDDING_PROVIDER` | `openai`, `anthropic` or `gemini` (embeddings: `openai` or `gemini`). |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | Each key that is set makes that provider available. |
+| `DATABASE_URL`, `MIGRATIONS_DATABASE_URL` | The application role and the schema owner (see `deploy/postgres/roles.sql`). |
+| `REDIS_URL`, `QDRANT_URL` | Job queue, cache and rate limits; vector index. |
+| `WEBHOOK_SECRET_KEY` | 32 bytes, base64; encrypts webhook signing secrets at rest. |
+| `EXTRACTION_MAX_INPUT_TOKENS` | Contracts above this are sent as excerpts (default 24000). |
+| `RATE_LIMIT_PER_MINUTE`, `QUESTION_RATE_LIMIT_PER_MINUTE` | Per API key. |
+
+## Development
+
+Python 3.13 and [uv](https://docs.astral.sh/uv/).
+
+```sh
+make install     # dependencies from uv.lock
+make services    # PostgreSQL, Redis and Qdrant from compose.yaml, on localhost
+make check       # format, lint, import rules, mypy --strict, tests with branch coverage
+```
+
+The integration tests run against the real PostgreSQL, Redis and Qdrant: they skip when
+those are not configured and fail when they are missing in CI. Model providers are replaced
+by scripted fakes and by the official SDKs talking to a mocked transport.
+
+```
+src/contract_analyzer/
+  core/        domain rules: fields, grounding, chunking, prompts, signing; no I/O
+  llm/         chat model adapters, pricing
+  embeddings/  embedding adapters and cache
+  search/      Qdrant index
+  db/          models, tenant-scoped sessions, queries
+  services/    use cases: upload, processing, questions, webhooks, auth, limits
+  api/         HTTP layer
+  worker.py    background jobs
+  cli.py       entry point
+  migrations/  Alembic
+evals/         evaluation on CUAD
+```
+
+## Evaluation
+
+`evals/` runs the production extraction code on 30 contracts from the CUAD test split and
+grades every field against the lawyers' labels: presence (precision and recall), the value
+where the label states one unambiguously, and whether the quote points at the passage the
+lawyers marked. Retrieval is measured separately as recall@k.
+
+```sh
+make eval-data
+uv run python -m evals.run extraction --provider openai
+uv run python -m evals.run retrieval
+```
+
+[evals/README.md](evals/README.md) explains the graders and their limits.
+
+## License
+
+The code is under the [MIT license](LICENSE). CUAD is by The Atticus Project under
+CC BY 4.0; it is downloaded for evaluation and not part of this repository.

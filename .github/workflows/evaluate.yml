@@ -1,0 +1,49 @@
+name: Evaluate
+
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: Chat model provider
+        type: choice
+        options: [openai, anthropic, gemini]
+        default: openai
+      embedding_provider:
+        description: Embedding provider (for contracts too long to send whole)
+        type: choice
+        options: [openai, gemini]
+        default: openai
+      limit:
+        description: Number of contracts from the manifest
+        type: number
+        default: 30
+
+permissions:
+  contents: read
+
+jobs:
+  extraction:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      LLM_PROVIDER: ${{ inputs.provider }}
+      EMBEDDING_PROVIDER: ${{ inputs.embedding_provider }}
+      LIMIT: ${{ inputs.limit }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: make eval-data
+      - run: uv run python -m evals.run extraction --limit "$LIMIT" | tee "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evaluation-results
+          path: evals/results/
