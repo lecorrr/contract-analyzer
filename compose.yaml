@@ -6,9 +6,11 @@ x-logging: &logging
     max-size: 10m
     max-file: "3"
 
+# One image for every app service. Only migrate builds it: a build per service gives each
+# its own image id, and Compose then recreates the others whenever the tag moves.
 x-app: &app
   image: contract-analyzer:${APP_VERSION:-local}
-  build: .
+  pull_policy: never
   user: "10001:10001"
   read_only: true
   tmpfs:
@@ -102,6 +104,7 @@ services:
 
   migrate:
     <<: *app
+    build: .
     command: ["migrate"]
     environment:
       MIGRATIONS_DATABASE_URL: postgresql+asyncpg://ca_owner:${CA_OWNER_PASSWORD:?set CA_OWNER_PASSWORD in .env}@postgres:5432/contract_analyzer
