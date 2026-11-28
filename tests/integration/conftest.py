@@ -130,6 +130,24 @@ async def collection(qdrant_url: str) -> AsyncIterator[str]:
         await client.close()
 
 
+@pytest.fixture(scope="session", autouse=True)
+async def no_collections_left_behind(qdrant_url: str) -> AsyncIterator[None]:
+    """Locally the tests share the Compose Qdrant, so each must remove what it creates."""
+    if qdrant_url == ":memory:":
+        yield
+        return
+    client = AsyncQdrantClient(url=qdrant_url, check_compatibility=False)
+    before = await _collection_names(client)
+    yield
+    left_behind = await _collection_names(client) - before
+    await client.close()
+    assert not left_behind, f"tests left Qdrant collections behind: {sorted(left_behind)}"
+
+
+async def _collection_names(client: AsyncQdrantClient) -> set[str]:
+    return {collection.name for collection in (await client.get_collections()).collections}
+
+
 @pytest.fixture(autouse=True)
 async def clean_state(owner_engine: AsyncEngine, redis_url: str) -> None:
     async with owner_engine.begin() as connection:

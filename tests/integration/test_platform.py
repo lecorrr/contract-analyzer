@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import uuid
+from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock
 
 import pytest
@@ -60,7 +61,7 @@ def vectors(contract_id: uuid.UUID, text: str) -> ChunkVectors:
 
 
 @pytest.fixture
-async def index(qdrant_url: str) -> ContractIndex:
+async def index(qdrant_url: str) -> AsyncIterator[ContractIndex]:
     if qdrant_url == ":memory:":
         client = AsyncQdrantClient(location=":memory:")
     else:
@@ -68,7 +69,9 @@ async def index(qdrant_url: str) -> ContractIndex:
     collection = f"index_test_{uuid.uuid4().hex[:8]}"
     index = ContractIndex(client, collection)
     await index.ensure_collection(8)
-    return index
+    yield index
+    await client.delete_collection(collection)
+    await client.close()
 
 
 async def test_the_index_never_returns_another_tenants_chunks(index: ContractIndex) -> None:
@@ -107,15 +110,18 @@ async def test_a_collection_another_process_created_first_is_accepted(
         pytest.skip("the race needs a Qdrant server shared by two processes")
     client = AsyncQdrantClient(url=qdrant_url, check_compatibility=False)
     collection = f"race_test_{uuid.uuid4().hex[:8]}"
-    await ContractIndex(client, collection).ensure_collection(8)
-    # The API and the worker start together: both see no collection, then both create it.
-    monkeypatch.setattr(client, "collection_exists", AsyncMock(return_value=False))
+    try:
+        await ContractIndex(client, collection).ensure_collection(8)
+        # The API and the worker start together: both see no collection, then both create it.
+        monkeypatch.setattr(client, "collection_exists", AsyncMock(return_value=False))
 
-    await ContractIndex(client, collection).ensure_collection(8)
+        await ContractIndex(client, collection).ensure_collection(8)
 
-    monkeypatch.undo()
-    assert await ContractIndex(client, collection).is_ready()
-    await client.delete_collection(collection)
+        monkeypatch.undo()
+        assert await ContractIndex(client, collection).is_ready()
+    finally:
+        await client.delete_collection(collection)
+        await client.close()
 
 
 async def test_a_dimension_change_is_refused_instead_of_corrupting_the_index(
