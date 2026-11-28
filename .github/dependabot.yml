@@ -6,6 +6,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      # arq 0.28 caps redis-py below 6, so a newer redis cannot resolve until arq allows it.
+      - dependency-name: redis
+        versions: [">=6"]
     groups:
       python:
         patterns: ["*"]
