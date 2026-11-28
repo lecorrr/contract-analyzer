@@ -1,10 +1,12 @@
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from http import HTTPStatus
 from itertools import batched
 
 from qdrant_client import AsyncQdrantClient
 from qdrant_client import models as qm
+from qdrant_client.http.exceptions import UnexpectedResponse
 
 from contract_analyzer.core.errors import ContractAnalyzerError
 from contract_analyzer.core.sparse import SparseVector
@@ -45,14 +47,24 @@ class ContractIndex:
         self._collection = collection
 
     async def ensure_collection(self, dimensions: int) -> None:
-        if await self._client.collection_exists(self._collection):
-            await self._check_dimensions(dimensions)
-            return
-        await self._client.create_collection(
-            self._collection,
-            vectors_config={DENSE: qm.VectorParams(size=dimensions, distance=qm.Distance.COSINE)},
-            sparse_vectors_config={SPARSE: qm.SparseVectorParams(modifier=qm.Modifier.IDF)},
-        )
+        """Create the collection and its payload indexes if missing.
+
+        The API and the worker run this at the same time on a fresh deployment, so a
+        collection created by the other process in between is accepted.
+        """
+        if not await self._client.collection_exists(self._collection):
+            try:
+                await self._client.create_collection(
+                    self._collection,
+                    vectors_config={
+                        DENSE: qm.VectorParams(size=dimensions, distance=qm.Distance.COSINE)
+                    },
+                    sparse_vectors_config={SPARSE: qm.SparseVectorParams(modifier=qm.Modifier.IDF)},
+                )
+            except UnexpectedResponse as e:
+                if e.status_code != HTTPStatus.CONFLICT:
+                    raise
+        await self._check_dimensions(dimensions)
         await self._client.create_payload_index(
             self._collection,
             "tenant_id",

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from contract_analyzer.core.grounding import normalize
+from contract_analyzer.core.periods import DAYS_PER_UNIT, PERIOD
 from contract_analyzer.core.spans import Span
 from contract_analyzer.core.terms import ContractTerms, Finding, FindingStatus, scalar_findings
 from evals.cuad import Case, GoldSpan
@@ -35,9 +36,6 @@ _MONTH_NUMBERS = {
         ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1
     )
 }
-_PERIOD = re.compile(r"(\d+)\s*\)?\s*(?:business\s+|calendar\s+)?(day|week|month|year)s?\b", re.I)
-# The prompt asks for the same conversion: a month is 30 days.
-_DAYS_PER_UNIT = {"day": 1, "week": 7, "month": 30, "year": 365}
 _SPELLED_NUMBER = re.compile(r"\S+\s*\($")
 _NOTICE_BEFORE = re.compile(r"(?:at least|not less than|no less than|no later than)\W*$", re.I)
 _NOTICE_AFTER = re.compile(r"^\W*(?:\w+\s+){0,3}?(?:prior|before|in advance)\b", re.I)
@@ -99,12 +97,12 @@ def gold_date(spans: Sequence[GoldSpan]) -> date | None:
 def gold_days(spans: Sequence[GoldSpan]) -> int | None:
     """The first period worded as notice: "at least 90 days", "six (6) months before"."""
     for span in spans:
-        for match in _PERIOD.finditer(span.text):
+        for match in PERIOD.finditer(span.text):
             before = span.text[max(0, match.start() - _CONTEXT_CHARS) : match.start()]
             after = span.text[match.end() : match.end() + _CONTEXT_CHARS]
             before = _SPELLED_NUMBER.sub("", before)
             if _NOTICE_BEFORE.search(before) or _NOTICE_AFTER.search(after):
-                return int(match.group(1)) * _DAYS_PER_UNIT[match.group(2).lower()]
+                return int(match.group(1)) * DAYS_PER_UNIT[match.group(2).lower()][0]
     return None
 
 

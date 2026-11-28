@@ -32,7 +32,7 @@ Dependencies point down this list; `make check` enforces it with import-linter.
    field.
 4. **Ground**. Each quote is located in the document, ignoring case, punctuation and
    whitespace, with `...` allowed between parts. The value must agree with its quote (a
-   date's year appears in it, a place is named in it, a notice period is in range). A
+   date's year appears in it, a place is named in it, a notice period is one it states). A
    field that fails is sent back once with the reason; if it fails again it is stored as
    `unverified`, never as found.
 5. **Save and notify**. Terms are stored with the character offsets of their evidence, in
@@ -71,6 +71,8 @@ sends the same run as SSE events.
 
 ## Decisions
 
+- **Startup is safe to race.** The API and the worker both create the Qdrant collection if
+  it is missing; whichever loses accepts the other's.
 - **Grounding over trust.** Extraction output is untrusted input. Code accepts a value only
   with a quote it can find, so a reviewer can always see where a value came from.
 - **Official SDKs, no agent framework.** Prompts, schemas and tool calls stay in this

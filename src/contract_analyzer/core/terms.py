@@ -5,6 +5,7 @@ from enum import StrEnum
 from pydantic import BaseModel, ConfigDict
 
 from contract_analyzer.core.grounding import NormalizedText, locate_quote, normalize
+from contract_analyzer.core.periods import stated_days
 
 
 class FieldKind(StrEnum):
@@ -284,6 +285,13 @@ class _Grounder:
             return Finding(FindingStatus.UNVERIFIED)
         evidence = self.evidence(field, item.quote)
         if evidence is None:
+            return Finding(FindingStatus.UNVERIFIED)
+        stated = stated_days(evidence.text)
+        if stated and item.value not in stated:
+            periods = " or ".join(str(days) for days in sorted(stated))
+            self.reject(
+                field, f"{item.value} days, but the quote states {periods} days", item.quote
+            )
             return Finding(FindingStatus.UNVERIFIED)
         return Finding(FindingStatus.FOUND, item.value, evidence)
 

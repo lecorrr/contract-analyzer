@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import uuid
+from unittest.mock import AsyncMock
 
 import pytest
 from qdrant_client import AsyncQdrantClient
@@ -97,6 +98,24 @@ async def test_deleting_a_contract_removes_only_its_vectors(index: ContractIndex
     )
 
     assert [hit.contract_id for hit in hits] == [keep]
+
+
+async def test_a_collection_another_process_created_first_is_accepted(
+    qdrant_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if qdrant_url == ":memory:":
+        pytest.skip("the race needs a Qdrant server shared by two processes")
+    client = AsyncQdrantClient(url=qdrant_url, check_compatibility=False)
+    collection = f"race_test_{uuid.uuid4().hex[:8]}"
+    await ContractIndex(client, collection).ensure_collection(8)
+    # The API and the worker start together: both see no collection, then both create it.
+    monkeypatch.setattr(client, "collection_exists", AsyncMock(return_value=False))
+
+    await ContractIndex(client, collection).ensure_collection(8)
+
+    monkeypatch.undo()
+    assert await ContractIndex(client, collection).is_ready()
+    await client.delete_collection(collection)
 
 
 async def test_a_dimension_change_is_refused_instead_of_corrupting_the_index(

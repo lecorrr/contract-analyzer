@@ -98,6 +98,42 @@ def test_notice_days_out_of_range_are_refused(days: int) -> None:
     assert grounded.terms.renewal_notice_days.status is FindingStatus.UNVERIFIED
 
 
+NOTICE_TEXT = CONTRACT_TEXT + (
+    "\nEither party may stop a renewal by giving three (3) months' notice."
+    "\nEither party may stop a renewal by giving notice one (1) year in advance."
+    "\nEither party may stop a renewal by giving thirty days' notice."
+)
+
+
+@pytest.mark.parametrize(
+    ("days", "quote"),
+    [
+        (60, "at least sixty (60) days before the end"),
+        (90, "by giving three (3) months' notice"),
+        (365, "by giving notice one (1) year in advance"),
+        (360, "by giving notice one (1) year in advance"),
+        (30, "by giving thirty days' notice"),
+    ],
+)
+def test_a_notice_period_its_quote_states_is_accepted(days: int, quote: str) -> None:
+    payload = terms_payload(renewal_notice_days=QuotedNumber(value=days, quote=quote))
+
+    grounded = ground_terms(payload, NOTICE_TEXT)
+
+    assert grounded.terms.renewal_notice_days.status is FindingStatus.FOUND
+    assert grounded.terms.renewal_notice_days.value == days
+
+
+def test_a_notice_period_its_quote_contradicts_is_unverified() -> None:
+    quote = "at least sixty (60) days before the end"
+    payload = terms_payload(renewal_notice_days=QuotedNumber(value=90, quote=quote))
+
+    grounded = ground_terms(payload, CONTRACT_TEXT)
+
+    assert grounded.terms.renewal_notice_days.status is FindingStatus.UNVERIFIED
+    assert grounded.issues[0].reason == "90 days, but the quote states 60 days"
+
+
 def test_a_clause_claimed_present_without_a_quote_is_unverified() -> None:
     payload = terms_payload(exclusivity=ClauseFinding(present=True, quote=None))
 
