@@ -12,6 +12,9 @@ TEST_QDRANT_URL ?= http://localhost:$(QDRANT_PORT)
 TEST_OWNER_PASSWORD ?= $(CA_OWNER_PASSWORD)
 TEST_APP_PASSWORD ?= $(CA_APP_PASSWORD)
 export TEST_DATABASE_ADMIN_URL TEST_REDIS_URL TEST_QDRANT_URL TEST_OWNER_PASSWORD TEST_APP_PASSWORD
+# A global PYTHONPATH, such as the one a sourced ROS 2 setup sets, would put its
+# packages and pytest plugins ahead of the virtual environment's.
+unexport PYTHONPATH
 
 CUAD_URL := https://github.com/TheAtticusProject/cuad/raw/main/data.zip
 CUAD_SHA256 := f8161d18bea4e9c05e78fa6dda61c19c846fb8087ea969c172753bc2f45b999a
