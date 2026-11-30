@@ -4,7 +4,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from contract_analyzer.core.dates import stated_dates
+from contract_analyzer.core.dates import date_readings, stated_dates
 
 
 @pytest.mark.parametrize(
@@ -83,6 +83,18 @@ def test_text_without_a_whole_valid_date_states_none(text: str) -> None:
 )
 def test_a_day_or_a_year_is_not_read_out_of_a_longer_number(text: str) -> None:
     assert stated_dates(text) == set()
+
+
+def test_each_date_written_is_read_as_the_dates_it_may_mean() -> None:
+    readings = date_readings("Signed on March 1, 2003 and filed on 3/4/11.")
+
+    assert readings == [
+        frozenset({date(2003, 3, 1)}),
+        frozenset({date(2011, 3, 4), date(2011, 4, 3), date(1911, 3, 4), date(1911, 4, 3)}),
+    ]
+    assert stated_dates("Signed on March 1, 2003 and filed on 3/4/11.") == {
+        day for reading in readings for day in reading
+    }
 
 
 RENDERINGS = (

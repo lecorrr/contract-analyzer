@@ -1,6 +1,7 @@
 """Calendar dates written in contract text."""
 
 import re
+from collections.abc import Iterator
 from datetime import date
 
 _MONTHS = "january february march april may june july august september october november december"
@@ -56,24 +57,35 @@ _NUMERIC = re.compile(r"(?<!\d)(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})(?!\d)")
 _YEAR_FIRST = re.compile(r"(?<!\d)(\d{4})([/.-])(\d{1,2})\2(\d{1,2})(?!\d)")
 
 
-def stated_dates(text: str) -> set[date]:
-    """Every whole date written in the text, with its day, month and year.
+def date_readings(text: str) -> list[frozenset[date]]:
+    """Each whole date written in the text, with day, month and year, as the dates it may mean.
 
-    A numeric date may mean several: 3/1/03 is read as March 1 and as January 3, of 1903
-    and of 2003. The set holds each of them.
+    A date written with the month's name means one. A numeric date may mean several: 3/1/03
+    is March 1 or January 3, of 1903 or of 2003, since the text does not say which.
     """
-    parts = [
-        (int(match["year"]), _MONTH_NUMBERS[match["month"][:3].lower()], _day_number(match))
-        for pattern in (_MONTH_FIRST, _DAY_FIRST)
-        for match in pattern.finditer(text)
-    ]
+    readings = (
+        frozenset(day for day in map(_valid_date, parts) if day is not None)
+        for parts in _date_parts(text)
+    )
+    return [reading for reading in readings if reading]
+
+
+def stated_dates(text: str) -> set[date]:
+    """Every date that a whole date written in the text may mean."""
+    return {day for reading in date_readings(text) for day in reading}
+
+
+def _date_parts(text: str) -> Iterator[list[tuple[int, int, int]]]:
+    """(year, month, day) for each date written in the text, several for a numeric one."""
+    for pattern in (_MONTH_FIRST, _DAY_FIRST):
+        for match in pattern.finditer(text):
+            month = _MONTH_NUMBERS[match["month"][:3].lower()]
+            yield [(int(match["year"]), month, _day_number(match))]
     for first, _, second, year in _NUMERIC.findall(text):
-        for full_year in _full_years(year):
-            parts += [(full_year, int(first), int(second)), (full_year, int(second), int(first))]
-    parts += [
-        (int(year), int(month), int(day)) for year, _, month, day in _YEAR_FIRST.findall(text)
-    ]
-    return {day for day in map(_valid_date, parts) if day is not None}
+        orders = ((int(first), int(second)), (int(second), int(first)))
+        yield [(full_year, month, day) for full_year in _full_years(year) for month, day in orders]
+    for year, _, month, day in _YEAR_FIRST.findall(text):
+        yield [(int(year), int(month), int(day))]
 
 
 def _day_number(match: re.Match[str]) -> int:

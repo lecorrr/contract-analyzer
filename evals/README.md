@@ -26,6 +26,7 @@ make eval PROVIDER=anthropic                                  # another provider
 make eval PROVIDER=gemini CONCURRENCY=1                       # one contract at a time, for a free-tier key
 uv run python -m evals.run retrieval                          # one row per labelled field
 uv run python -m evals.report evals/results/*.jsonl           # tables from saved runs
+uv run python -m evals.regrade evals/results/*.jsonl          # grade saved runs again
 ```
 
 `--set dev` selects the development set on the command line; result files and report
@@ -58,8 +59,12 @@ All graders are code; no model judges another.
 
 A value is graded only where the label can be read without guessing:
 
-- **Agreement and effective date**: the labels name exactly one date. A label such as
-  "effective as of November 1, 2002 ... until October 31, 2012" names two and is skipped.
+- **Agreement and effective date**: the labels name exactly one date, read the way
+  grounding reads a quote; a numeric date such as "3/4/11" counts in either order, since the
+  contract does not say which. A label such as "effective as of November 1, 2002 ... until
+  October 31, 2012" names two and is skipped. A date the lawyers marked where the contract
+  leaves it blank, such as "April ____, 2003", counts as not marked: there is no date to
+  report, so a date given for it counts as reported where the lawyers marked nothing.
 - **Notice period**: a number of days, weeks, months or years worded as notice ("at least",
   "not less than", "prior to", "before"), converted the way the prompt asks (a month is 30
   days). The length of a renewal term next to it is not taken for the notice.

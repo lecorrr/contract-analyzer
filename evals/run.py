@@ -45,11 +45,10 @@ from contract_analyzer.search.index import ContractIndex
 from contract_analyzer.services.extraction import ExcerptFinder, ExtractionLimits, extract_terms
 from contract_analyzer.services.retrieval import ChunkInput, Retriever, excerpt_finder
 from contract_analyzer.settings import ProviderSettings
-from evals.cuad import DEFAULT_MANIFEST, Case, load_cases, load_dev_cases
+from evals.cuad import DEFAULT_DATA, DEFAULT_MANIFEST, Case, load_cases, load_dev_cases
 from evals.graders import grade_case, party_matches
 from evals.report import summarize
 
-DEFAULT_DATA = Path(__file__).with_name("data") / "cuad_data.zip"
 RESULTS = Path(__file__).with_name("results")
 EVAL_TENANT = uuid.uuid5(uuid.NAMESPACE_URL, "contract-analyzer/evals")
 RECALL_AT = (3, 8)

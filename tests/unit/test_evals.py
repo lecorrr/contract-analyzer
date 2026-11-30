@@ -16,7 +16,16 @@ from contract_analyzer.llm.scripted import ScriptedChatModel
 from contract_analyzer.services.extraction import ExtractionLimits
 from evals import report
 from evals.cuad import CATEGORIES, Case, GoldSpan, load_cases, load_dev_cases
-from evals.graders import gold_date, gold_days, grade_case, party_matches, wilson_interval
+from evals.graders import (
+    gold_dates,
+    gold_days,
+    grade_case,
+    graded_labels,
+    party_matches,
+    regrade,
+    wilson_interval,
+)
+from evals.regrade import main as regrade_main
 from evals.run import main, run_extraction, run_retrieval
 from tests.factories import CONTRACT_TEXT, terms_payload
 
@@ -99,19 +108,29 @@ def label(text: str) -> list[GoldSpan]:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("March 1, 2024", date(2024, 3, 1)),
-        ("Oct. 11, 1996", date(1996, 10, 11)),
-        ("May 3,2006", date(2006, 5, 3)),
-        ("31st day of March, 2000", date(2000, 3, 31)),
-        ("(1st)  day of January, 1996", date(1996, 1, 1)),
-        ("The Joint Venture shall commence on the 1st of March, 2003,", date(2003, 3, 1)),
-        ("3/4/11", date(2011, 3, 4)),
-        ("10-11-96", date(1996, 10, 11)),
-        ("will begin on February 1, 1998 and end on the first anniversary", date(1998, 2, 1)),
+        ("March 1, 2024", {date(2024, 3, 1)}),
+        ("Oct. 11, 1996", {date(1996, 10, 11)}),
+        ("May 3,2006", {date(2006, 5, 3)}),
+        ("July 11 , 2006", {date(2006, 7, 11)}),
+        ("31st day of March, 2000", {date(2000, 3, 31)}),
+        ("20t h day of November, 2018", {date(2018, 11, 20)}),
+        ("(1st)  day of January, 1996", {date(1996, 1, 1)}),
+        ("The Joint Venture shall commence on the 1st of March, 2003,", {date(2003, 3, 1)}),
+        ("will begin on February 1, 1998 and end on the first anniversary", {date(1998, 2, 1)}),
+        ("25/05/2008", {date(2008, 5, 25)}),
+        ("3/4/11", {date(2011, 3, 4), date(2011, 4, 3), date(1911, 3, 4), date(1911, 4, 3)}),
     ],
 )
-def test_a_label_naming_one_date_is_read(text: str, expected: date) -> None:
-    assert gold_date(label(text)) == expected
+def test_a_label_naming_one_date_is_read_as_the_dates_it_may_mean(
+    text: str, expected: set[date]
+) -> None:
+    assert gold_dates(label(text)) == frozenset(expected)
+
+
+def test_labels_that_write_one_date_twice_name_that_date() -> None:
+    labels = [GoldSpan("June 1, 2003", 0, 12), GoldSpan("6/1/03", 40, 46)]
+
+    assert gold_dates(labels) == frozenset({date(2003, 6, 1)})
 
 
 @pytest.mark.parametrize(
@@ -124,7 +143,7 @@ def test_a_label_naming_one_date_is_read(text: str, expected: date) -> None:
     ],
 )
 def test_a_label_without_exactly_one_date_is_not_graded(text: str) -> None:
-    assert gold_date(label(text)) is None
+    assert gold_dates(label(text)) is None
 
 
 @pytest.mark.parametrize(
@@ -231,6 +250,140 @@ def test_a_grade_keeps_the_value_and_quote_next_to_the_lawyers_text() -> None:
         "This Supply Agreement is made as of March 1, 2024",
         ("March 1, 2024",),
     )
+
+
+@pytest.mark.parametrize("value", ["2011-03-04", "2011-04-03"])
+def test_a_numeric_date_counts_in_either_order(value: str) -> None:
+    text = f"{CONTRACT_TEXT}\nSigned on 3/4/11 by both parties.\n"
+    case = Case("Supply", text, gold_for(text, {**LABELS, "agreement_date": ["3/4/11"]}))
+    signed = QuotedText(value=value, quote="Signed on 3/4/11 by both parties.")
+    terms = ground_terms(terms_payload(agreement_date=signed), text).terms
+
+    grade = next(grade for grade in grade_case(case, terms) if grade.field == "agreement_date")
+
+    assert grade.value_correct is True
+
+
+BLANK_DATED = f"{CONTRACT_TEXT}\nThis Addendum is dated this ______ day of ______________, 2015.\n"
+BLANK_DATE = "______ day of ______________, 2015."
+
+
+@pytest.mark.parametrize(
+    ("reported", "found"),
+    [
+        (QuotedText(value=None, quote=None), False),
+        (QuotedText(value="2024-03-01", quote="made as of March 1, 2024"), True),
+    ],
+)
+def test_a_date_the_lawyers_marked_as_a_blank_counts_as_not_marked(
+    reported: QuotedText, found: bool
+) -> None:
+    case = Case("Supply", BLANK_DATED, gold_for(BLANK_DATED, {"agreement_date": [BLANK_DATE]}))
+    terms = ground_terms(terms_payload(agreement_date=reported), BLANK_DATED).terms
+
+    grade = next(grade for grade in grade_case(case, terms) if grade.field == "agreement_date")
+
+    assert (grade.labelled, grade.found, grade.value_correct, grade.evidence_agrees) == (
+        False,
+        found,
+        None,
+        None,
+    )
+    assert grade.labels == (BLANK_DATE,)
+
+
+@pytest.mark.parametrize(
+    ("field", "labels", "counts"),
+    [
+        ("agreement_date", ["______ day of ______________, 2015."], False),
+        ("agreement_date", ["this day of , 2012"], False),
+        ("effective_date", ["February ____, 2017"], False),
+        ("agreement_date", ["March 1, 2024", "Date: ______________"], True),
+        ("agreement_date", ["the date of the Closing"], True),
+        ("liability_cap", ["shall not exceed $__________ in total"], True),
+    ],
+)
+def test_only_a_date_left_blank_counts_as_not_marked(
+    field: str, labels: list[str], counts: bool
+) -> None:
+    spans = [GoldSpan(text, 0, len(text)) for text in labels]
+
+    assert (graded_labels(field, spans) == spans) is counts
+
+
+def test_a_saved_grade_is_worked_out_again_from_the_value_it_recorded() -> None:
+    text = f"{CONTRACT_TEXT}\nSigned on 3/4/11 by both parties.\n"
+    case = Case("Supply", text, gold_for(text, {"agreement_date": ["3/4/11"]}))
+    recorded = {
+        "field": "agreement_date",
+        "labelled": True,
+        "found": True,
+        "status": "found",
+        "value_correct": False,
+        "evidence_agrees": True,
+        "value": "2011-04-03",
+        "quote": "Signed on 3/4/11 by both parties.",
+        "labels": ["3/4/11"],
+    }
+
+    assert regrade(case, [recorded]) == [{**recorded, "value_correct": True}]
+
+
+def test_a_saved_blank_date_is_no_longer_labelled_even_without_its_value() -> None:
+    case = Case("Supply", BLANK_DATED, gold_for(BLANK_DATED, {"agreement_date": [BLANK_DATE]}))
+    recorded = {
+        "field": "agreement_date",
+        "labelled": True,
+        "found": True,
+        "status": "found",
+        "value_correct": None,
+        "evidence_agrees": True,
+    }
+
+    assert regrade(case, [recorded]) == [{**recorded, "labelled": False, "evidence_agrees": None}]
+
+
+def test_a_saved_value_grade_without_its_value_is_kept() -> None:
+    case = Case("Supply", CONTRACT_TEXT, gold_for(CONTRACT_TEXT, LABELS))
+    recorded = {
+        "field": "agreement_date",
+        "labelled": True,
+        "found": True,
+        "status": "found",
+        "value_correct": False,
+        "evidence_agrees": True,
+    }
+
+    assert regrade(case, [recorded]) == [recorded]
+
+
+def test_saved_results_are_graded_again_in_place(tmp_path: Path) -> None:
+    document = cuad_document("Supply", BLANK_DATED, {"agreement_date": [BLANK_DATE]})
+    data = write_cuad_archive(tmp_path, [document], [document])
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"contracts": ["Supply"]}))
+    recorded = {
+        "field": "agreement_date",
+        "labelled": True,
+        "found": False,
+        "status": "absent",
+        "value_correct": False,
+        "evidence_agrees": None,
+    }
+    retrieval = {"kind": "retrieval", "title": "Supply", "field": "agreement_date"}
+    results = tmp_path / "results.jsonl"
+    results.write_text(
+        json.dumps({"kind": "extraction", "title": "Supply", "grades": [recorded]})
+        + "\n"
+        + json.dumps(retrieval)
+        + "\n"
+    )
+
+    assert regrade_main([str(results), "--data", str(data), "--manifest", str(manifest)]) == 0
+
+    extraction, unchanged = (json.loads(line) for line in results.read_text().splitlines())
+    assert extraction["grades"] == [{**recorded, "labelled": False, "value_correct": None}]
+    assert unchanged == retrieval
 
 
 def test_party_precision_counts_extracted_names_the_lawyers_also_named() -> None:

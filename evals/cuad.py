@@ -27,6 +27,7 @@ CATEGORIES: dict[str, str] = {
     "exclusivity": "Exclusivity",
     "liability_cap": "Cap On Liability",
 }
+DEFAULT_DATA = Path(__file__).with_name("data") / "cuad_data.zip"
 DEFAULT_MANIFEST = Path(__file__).with_name("cuad_manifest.json")
 TEST_FILE = "test.json"
 # Every contract, one question per category; train_separate_questions.json splits
