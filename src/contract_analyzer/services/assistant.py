@@ -6,6 +6,7 @@ from typing import Protocol
 from contract_analyzer.core.citations import check_citations
 from contract_analyzer.core.errors import ProviderOutputError
 from contract_analyzer.core.prompts import ANSWER_NOW, assistant_system
+from contract_analyzer.core.usage import Usage
 from contract_analyzer.llm.types import (
     ChatModel,
     Message,
@@ -13,7 +14,6 @@ from contract_analyzer.llm.types import (
     ToolCall,
     ToolSpec,
     TurnComplete,
-    Usage,
 )
 from contract_analyzer.services.tools import Source
 

@@ -5,8 +5,9 @@ from datetime import date
 import pytest
 
 from contract_analyzer.core.errors import ProviderError
+from contract_analyzer.core.usage import Usage
 from contract_analyzer.llm.scripted import ScriptedChatModel, ScriptedTurn
-from contract_analyzer.llm.types import Role, ToolCall, ToolSpec, Usage
+from contract_analyzer.llm.types import Role, ToolCall, ToolSpec
 from contract_analyzer.services.assistant import (
     AnswerDelta,
     AnswerDone,

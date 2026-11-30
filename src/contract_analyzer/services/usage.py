@@ -7,10 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from contract_analyzer.core.enums import UsageKind
 from contract_analyzer.core.errors import BudgetExceededError, NotFoundError
+from contract_analyzer.core.usage import Usage
 from contract_analyzer.db import accounts
 from contract_analyzer.db.session import tenant_session
 from contract_analyzer.llm.pricing import cost_usd
-from contract_analyzer.llm.types import Usage
 from contract_analyzer.metrics import LLM_COST_USD, LLM_TOKENS
 
 logger = logging.getLogger(__name__)

@@ -11,6 +11,7 @@ from openai.types.chat import (
 )
 
 from contract_analyzer.core.errors import ProviderError, ProviderOutputError
+from contract_analyzer.core.usage import Usage
 from contract_analyzer.llm.types import (
     Message,
     Role,
@@ -21,7 +22,6 @@ from contract_analyzer.llm.types import (
     ToolChoice,
     ToolSpec,
     TurnComplete,
-    Usage,
 )
 
 _TRANSIENT_STATUS = frozenset({408, 409, 429})

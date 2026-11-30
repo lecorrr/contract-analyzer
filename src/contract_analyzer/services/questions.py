@@ -7,9 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from contract_analyzer.core.enums import UsageKind
 from contract_analyzer.core.errors import InvalidInputError
+from contract_analyzer.core.usage import Usage
 from contract_analyzer.db.models import Contract
 from contract_analyzer.db.session import tenant_session
-from contract_analyzer.llm.types import ChatModel, Usage
+from contract_analyzer.llm.types import ChatModel
 from contract_analyzer.services.assistant import AssistantEvent, answer_question
 from contract_analyzer.services.retrieval import Retriever
 from contract_analyzer.services.tools import ToolBox

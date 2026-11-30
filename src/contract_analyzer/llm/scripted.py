@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel
 
+from contract_analyzer.core.usage import Usage
 from contract_analyzer.llm.types import (
     Message,
     StreamEvent,
@@ -14,7 +15,6 @@ from contract_analyzer.llm.types import (
     ToolChoice,
     ToolSpec,
     TurnComplete,
-    Usage,
 )
 
 

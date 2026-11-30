@@ -23,7 +23,8 @@ from contract_analyzer.core.terms import (
     TermsPayload,
     ground_terms,
 )
-from contract_analyzer.llm.types import ChatModel, Message, Usage
+from contract_analyzer.core.usage import Usage
+from contract_analyzer.llm.types import ChatModel, Message
 
 # Parties and dates are almost always on the first page, so long contracts keep it whole.
 _HEAD_CHARS = 4000

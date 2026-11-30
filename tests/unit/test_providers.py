@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 from contract_analyzer.core.errors import ProviderError, ProviderOutputError
 from contract_analyzer.core.terms import TermsPayload
+from contract_analyzer.core.usage import Usage
 from contract_analyzer.llm.anthropic_chat import AnthropicChatModel
 from contract_analyzer.llm.gemini_chat import GeminiChatModel
 from contract_analyzer.llm.openai_chat import OpenAIChatModel
@@ -31,7 +32,6 @@ from contract_analyzer.llm.types import (
     ToolCall,
     ToolSpec,
     TurnComplete,
-    Usage,
 )
 from tests.factories import terms_payload
 

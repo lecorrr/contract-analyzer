@@ -20,8 +20,8 @@ from contract_analyzer.core.ids import new_id
 from contract_analyzer.core.pagination import Cursor, decode_cursor, encode_cursor
 from contract_analyzer.core.spans import Span, merge_spans
 from contract_analyzer.core.sparse import encode_document, encode_query, terms
+from contract_analyzer.core.usage import Usage
 from contract_analyzer.llm.pricing import PRICES, cost_usd
-from contract_analyzer.llm.types import Usage
 from contract_analyzer.services.usage import month_start, next_month_start
 from contract_analyzer.settings import ProviderSettings
 

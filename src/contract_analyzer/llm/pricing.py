@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from decimal import Decimal
 
-from contract_analyzer.llm.types import Usage
+from contract_analyzer.core.usage import Usage
 
 _PER_MILLION = Decimal(1_000_000)
 

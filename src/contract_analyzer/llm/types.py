@@ -5,6 +5,8 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel
 
+from contract_analyzer.core.usage import Usage
+
 type ToolChoice = Literal["auto", "none"]
 
 
@@ -49,20 +51,6 @@ class ToolSpec:
     name: str
     description: str
     parameters: Mapping[str, object]
-
-
-@dataclass(frozen=True, slots=True)
-class Usage:
-    input_tokens: int = 0
-    output_tokens: int = 0
-    cached_input_tokens: int = 0
-
-    def __add__(self, other: "Usage") -> "Usage":
-        return Usage(
-            self.input_tokens + other.input_tokens,
-            self.output_tokens + other.output_tokens,
-            self.cached_input_tokens + other.cached_input_tokens,
-        )
 
 
 @dataclass(frozen=True, slots=True)
