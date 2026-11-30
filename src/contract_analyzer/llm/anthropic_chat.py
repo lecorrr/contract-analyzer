@@ -22,7 +22,7 @@ from anthropic.types import (
 )
 from anthropic.types import Usage as AnthropicUsage
 
-from contract_analyzer.core.errors import ProviderError, ProviderOutputError
+from contract_analyzer.core.errors import ProviderOutputError
 from contract_analyzer.core.usage import Usage
 from contract_analyzer.llm.types import (
     Message,
@@ -35,8 +35,7 @@ from contract_analyzer.llm.types import (
     ToolSpec,
     TurnComplete,
 )
-
-_TRANSIENT_STATUS = frozenset({408, 409, 429, 529})
+from contract_analyzer.provider_errors import anthropic_error
 
 
 class AnthropicChatModel:
@@ -65,7 +64,7 @@ class AnthropicChatModel:
                 output_config=OutputConfigParam(format=output_format),
             )
         except anthropic.APIError as e:
-            raise _provider_error(e) from e
+            raise anthropic_error(e, source="anthropic") from e
         usage = _usage(message.usage)
         if message.stop_reason == "refusal":
             raise ProviderOutputError("anthropic refused to answer", usage=usage)
@@ -103,7 +102,7 @@ class AnthropicChatModel:
                         yield TextDelta(event.text)
                 final = await stream.get_final_message()
         except anthropic.APIError as e:
-            raise _provider_error(e) from e
+            raise anthropic_error(e, source="anthropic") from e
         text = "".join(block.text for block in final.content if block.type == "text")
         calls = tuple(
             ToolCall(block.id, block.name, json.dumps(block.input))
@@ -179,12 +178,3 @@ def _usage(usage: AnthropicUsage) -> Usage:
     cache_read = usage.cache_read_input_tokens or 0
     cache_write = usage.cache_creation_input_tokens or 0
     return Usage(usage.input_tokens + cache_read + cache_write, usage.output_tokens, cache_read)
-
-
-def _provider_error(error: anthropic.APIError) -> ProviderError:
-    if isinstance(error, anthropic.APIStatusError):
-        transient = error.status_code in _TRANSIENT_STATUS or error.status_code >= 500
-        return ProviderError(
-            f"anthropic: HTTP {error.status_code}: {error.message}", transient=transient
-        )
-    return ProviderError(f"anthropic: {error.message}", transient=True)

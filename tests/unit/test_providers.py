@@ -68,6 +68,10 @@ def sse(*events: tuple[str | None, dict[str, Any] | str]) -> Reply:
     return Reply(200, "\n".join(lines).encode(), "text/event-stream")
 
 
+def refuse_connection(request: Any) -> Reply:
+    raise httpx2.ConnectError("connection refused", request=request)
+
+
 class Recorder:
     """A mock transport for httpx (OpenAI) and httpx2 (Anthropic, Gemini) alike."""
 
@@ -218,6 +222,13 @@ class TestOpenAI:
                 system="s", messages=[Message.user("t")], schema=Verdict, max_output_tokens=10
             )
         assert raised.value.transient is transient
+
+    async def test_a_connection_error_is_transient(self) -> None:
+        with pytest.raises(ProviderError, match="openai: Connection error") as raised:
+            await openai_model(Recorder(refuse_connection)).generate_structured(
+                system="s", messages=[Message.user("t")], schema=Verdict, max_output_tokens=10
+            )
+        assert raised.value.transient is True
 
     @pytest.mark.parametrize("code", ["insufficient_quota", "credit_balance_exhausted"])
     async def test_running_out_of_credit_is_not_worth_retrying(self, code: str) -> None:
@@ -402,18 +413,32 @@ class TestAnthropic:
             )
         assert raised.value.usage == Usage(80, 20, 30)
 
-    async def test_overloaded_is_transient(self) -> None:
-        recorder = Recorder(
-            lambda _: reply(
-                529, {"type": "error", "error": {"type": "overloaded_error", "message": "x"}}
+    async def test_a_connection_error_is_transient(self) -> None:
+        with pytest.raises(ProviderError, match="anthropic: Connection error") as raised:
+            await anthropic_model(Recorder(refuse_connection)).generate_structured(
+                system="s", messages=[Message.user("t")], schema=Verdict, max_output_tokens=10
             )
-        )
+        assert raised.value.transient is True
 
-        with pytest.raises(ProviderError) as raised:
+    @pytest.mark.parametrize(
+        ("status", "kind", "transient"),
+        [
+            (429, "rate_limit_error", True),
+            (529, "overloaded_error", True),
+            (400, "invalid_request_error", False),
+        ],
+    )
+    async def test_http_errors_say_whether_a_retry_may_help(
+        self, status: int, kind: str, transient: bool
+    ) -> None:
+        body = {"type": "error", "error": {"type": kind, "message": "x"}}
+        recorder = Recorder(lambda _: reply(status, body))
+
+        with pytest.raises(ProviderError, match=f"anthropic: HTTP {status}") as raised:
             await anthropic_model(recorder).generate_structured(
                 system="s", messages=[Message.user("t")], schema=Verdict, max_output_tokens=10
             )
-        assert raised.value.transient
+        assert raised.value.transient is transient
 
     async def test_stream_yields_text_then_the_tool_use(self) -> None:
         start = {
@@ -584,9 +609,50 @@ class TestGemini:
             )
         assert raised.value.usage == Usage(70, 20, 20)
 
+    @pytest.mark.parametrize(("status", "transient"), [(408, True), (503, True), (400, False)])
+    async def test_http_errors_say_whether_a_retry_may_help(
+        self, status: int, transient: bool
+    ) -> None:
+        recorder = Recorder(lambda _: reply(status, {"error": {"code": status, "message": "no"}}))
+
+        with pytest.raises(ProviderError, match=f"gemini: HTTP {status}") as raised:
+            await gemini_model(recorder).generate_structured(
+                system="s", messages=[Message.user("t")], schema=Verdict, max_output_tokens=10
+            )
+        assert raised.value.transient is transient
+
+    async def test_a_connection_error_is_transient(self) -> None:
+        with pytest.raises(ProviderError, match="gemini: ConnectError") as raised:
+            await gemini_model(Recorder(refuse_connection)).generate_structured(
+                system="s", messages=[Message.user("t")], schema=Verdict, max_output_tokens=10
+            )
+        assert raised.value.transient is True
+
+    @pytest.mark.parametrize(
+        "details",
+        [
+            {"retryDelay": "30838s"},
+            ["30838s"],
+            [{"@type": "type.googleapis.com/google.rpc.RetryInfo"}],
+            [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "8h33m"}],
+            [{"@type": "type.googleapis.com/google.rpc.QuotaFailure", "retryDelay": "30838s"}],
+        ],
+    )
+    async def test_a_429_without_a_readable_retry_info_is_a_rate_limit(
+        self, details: object
+    ) -> None:
+        error = {"code": 429, "message": "Resource exhausted", "details": details}
+        recorder = Recorder(lambda _: reply(429, {"error": error}))
+
+        with pytest.raises(ProviderError, match="HTTP 429") as raised:
+            await gemini_model(recorder).generate_structured(
+                system="s", messages=[Message.user("t")], schema=Verdict, max_output_tokens=10
+            )
+        assert raised.value.transient is True
+
     @pytest.mark.parametrize(
         ("retry_delay", "transient"),
-        [(None, True), ("13s", True), ("30838.849619592s", False)],
+        [(None, True), ("13s", True), ("300s", True), ("30838.849619592s", False)],
     )
     async def test_a_quota_used_up_for_hours_is_not_worth_retrying(
         self, retry_delay: str | None, transient: bool

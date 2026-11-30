@@ -144,6 +144,7 @@ layers = [
     "contract_analyzer.container",
     "contract_analyzer.services",
     "contract_analyzer.db | contract_analyzer.llm | contract_analyzer.embeddings | contract_analyzer.search",
+    "contract_analyzer.provider_errors",
     "contract_analyzer.core",
 ]
 

@@ -1,15 +1,12 @@
 import json
-import re
 from collections.abc import AsyncIterator, Sequence
 
-import httpx
-import httpx2
 import pydantic
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
 
-from contract_analyzer.core.errors import ProviderError, ProviderOutputError
+from contract_analyzer.core.errors import ProviderOutputError
 from contract_analyzer.core.usage import Usage
 from contract_analyzer.llm.types import (
     Message,
@@ -22,14 +19,8 @@ from contract_analyzer.llm.types import (
     ToolSpec,
     TurnComplete,
 )
+from contract_analyzer.provider_errors import GEMINI_TRANSPORT_ERRORS, gemini_error
 
-_TRANSIENT_STATUS = frozenset({408, 429})
-# A 429 says in its RetryInfo how long to wait. Longer than a few minutes means a quota is used
-# up, such as the free tier's daily limit, and the worker's retries cannot outwait it.
-_LONGEST_RETRY_WAIT_S = 300
-_DURATION = re.compile(r"(\d+(?:\.\d+)?)s")
-# The SDK sends through httpx2 by default, or through httpx when given an httpx client.
-TRANSPORT_ERRORS = (httpx.TransportError, httpx2.TransportError)
 # Gemini does not always id its function calls; ours carry this prefix and are not sent back.
 _LOCAL_ID_PREFIX = "gemini-local-"
 
@@ -60,8 +51,8 @@ class GeminiChatModel:
             response = await self._client.aio.models.generate_content(
                 model=self.model, contents=_to_gemini(messages), config=config
             )
-        except (genai_errors.APIError, *TRANSPORT_ERRORS) as e:
-            raise _provider_error(e) from e
+        except (genai_errors.APIError, *GEMINI_TRANSPORT_ERRORS) as e:
+            raise gemini_error(e, source="gemini") from e
         usage = _usage(response.usage_metadata)
         _check_finish(response, usage)
         try:
@@ -114,8 +105,8 @@ class GeminiChatModel:
                     elif part.text and not part.thought:
                         text.append(part.text)
                         yield TextDelta(part.text)
-        except (genai_errors.APIError, *TRANSPORT_ERRORS) as e:
-            raise _provider_error(e) from e
+        except (genai_errors.APIError, *GEMINI_TRANSPORT_ERRORS) as e:
+            raise gemini_error(e, source="gemini") from e
         yield TurnComplete("".join(text), tuple(calls), usage)
 
 
@@ -201,25 +192,3 @@ def _usage(metadata: types.GenerateContentResponseUsageMetadata | None) -> Usage
         return Usage()
     output = (metadata.candidates_token_count or 0) + (metadata.thoughts_token_count or 0)
     return Usage(metadata.prompt_token_count or 0, output, metadata.cached_content_token_count or 0)
-
-
-def _provider_error(
-    error: genai_errors.APIError | httpx.TransportError | httpx2.TransportError,
-) -> ProviderError:
-    if isinstance(error, TRANSPORT_ERRORS):
-        return ProviderError(f"gemini: {error!r}", transient=True)
-    transient = error.code in _TRANSIENT_STATUS or error.code >= 500
-    if _retry_delay_s(error) > _LONGEST_RETRY_WAIT_S:
-        transient = False
-    return ProviderError(f"gemini: HTTP {error.code}: {error.message}", transient=transient)
-
-
-def _retry_delay_s(error: genai_errors.APIError) -> float:
-    """The wait the error's google.rpc.RetryInfo asks for, or 0 if it gives none."""
-    body = error.details.get("error", {}) if isinstance(error.details, dict) else {}
-    for detail in body.get("details") or []:
-        if isinstance(detail, dict) and str(detail.get("@type", "")).endswith(".RetryInfo"):
-            match = _DURATION.fullmatch(str(detail.get("retryDelay", "")))
-            if match:
-                return float(match.group(1))
-    return 0.0

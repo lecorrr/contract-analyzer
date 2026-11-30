@@ -19,7 +19,7 @@ from contract_analyzer.llm.scripted import ScriptedChatModel, ScriptedTurn
 from contract_analyzer.llm.types import Message
 from contract_analyzer.logs import JsonFormatter, request_id
 from tests.factories import terms_payload
-from tests.unit.test_providers import Recorder, Reply, reply
+from tests.unit.test_providers import Recorder, Reply, refuse_connection, reply
 
 
 def test_json_logs_carry_the_request_id_and_only_allowed_extra_fields() -> None:
@@ -136,12 +136,28 @@ async def test_openai_embeddings_keep_input_order_and_batch_large_inputs() -> No
     assert result.billed_tokens == 390
 
 
-async def test_openai_embedding_rate_limits_are_transient() -> None:
-    recorder = Recorder(lambda _: reply(429, {"error": {"message": "slow down"}}))
+@pytest.mark.parametrize(
+    ("error", "transient"),
+    [
+        ({"message": "slow down"}, True),
+        (
+            {
+                "message": "You exceeded your current quota",
+                "type": "insufficient_quota",
+                "code": "insufficient_quota",
+            },
+            False,
+        ),
+    ],
+)
+async def test_openai_embeddings_retry_a_rate_limit_but_not_a_used_up_quota(
+    error: dict[str, str], transient: bool
+) -> None:
+    recorder = Recorder(lambda _: reply(429, {"error": error}))
 
-    with pytest.raises(ProviderError, match="HTTP 429") as raised:
+    with pytest.raises(ProviderError, match="openai embeddings: HTTP 429") as raised:
         await openai_embedder(recorder).embed(["a"], EmbeddingTask.QUERY)
-    assert raised.value.transient
+    assert raised.value.transient is transient
 
 
 async def test_gemini_embeddings_use_retrieval_task_types() -> None:
@@ -158,6 +174,25 @@ async def test_gemini_embeddings_use_retrieval_task_types() -> None:
     assert request["taskType"] == "RETRIEVAL_DOCUMENT"
     assert request["outputDimensionality"] == 4
     assert result.billed_tokens > 0
+
+
+@pytest.mark.parametrize(("retry_delay", "transient"), [("13s", True), ("30838.849619592s", False)])
+async def test_gemini_embeddings_retry_a_rate_limit_but_not_a_used_up_quota(
+    retry_delay: str, transient: bool
+) -> None:
+    retry_info = {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": retry_delay}
+    error = {"code": 429, "message": "You exceeded your current quota", "details": [retry_info]}
+    recorder = Recorder(lambda _: reply(429, {"error": error}))
+
+    with pytest.raises(ProviderError, match="gemini embeddings: HTTP 429") as raised:
+        await gemini_embedder(recorder).embed(["a"], EmbeddingTask.QUERY)
+    assert raised.value.transient is transient
+
+
+async def test_gemini_embeddings_retry_a_connection_error() -> None:
+    with pytest.raises(ProviderError, match="gemini embeddings: ConnectError") as raised:
+        await gemini_embedder(Recorder(refuse_connection)).embed(["a"], EmbeddingTask.QUERY)
+    assert raised.value.transient is True
 
 
 async def test_gemini_embeddings_that_do_not_match_the_input_are_refused() -> None:

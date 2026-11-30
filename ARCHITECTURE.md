@@ -11,6 +11,7 @@ Dependencies point down this list; `make check` enforces it with import-linter.
 | Wiring | `container` | Builds clients and services from `Settings`; the only place that knows concrete adapters |
 | Use cases | `services` | Upload, processing, extraction, questions, search, webhooks, auth, rate limits, budgets |
 | Adapters | `db`, `llm`, `embeddings`, `search` | PostgreSQL, chat models, embedding models, Qdrant. They do not import each other |
+| Adapter support | `provider_errors` | The provider SDKs' errors as `ProviderError`, and which are worth retrying, for chat and embeddings alike |
 | Domain | `core` | Field definitions, prompts, grounding, chunking, token budgets, BM25, webhook signing. No I/O libraries |
 
 `mcp_server` sits outside the layers and may only call the REST API.
@@ -90,8 +91,9 @@ sends the same run as SSE events.
 - **Grounding over trust.** Extraction output is untrusted input. Code accepts a value only
   with a quote it can find, so a reviewer can always see where a value came from.
 - **Official SDKs, no agent framework.** Prompts, schemas and tool calls stay in this
-  repository and are easy to read. The SDKs supply retries and timeouts; the adapters map
-  their errors to `ProviderError` with a `transient` flag.
+  repository and are easy to read. The SDKs supply retries and timeouts; `provider_errors`
+  maps their errors to `ProviderError` with a `transient` flag, in one place for the chat
+  and embedding adapters, so the two cannot disagree on what is worth retrying.
 - **Prompt versions are data.** Each extraction stores its provider, model, prompt version,
   tokens and cost, so runs can be compared and re-run.
 - **PostgreSQL is the source of truth.** Text, chunks, terms and the webhook outbox live
@@ -128,8 +130,9 @@ as absent, which is weaker than a verified absence.
 - **A new field**: a `FieldSpec` and payload attribute in `core/terms.py`, its check in the
   grounder, a column in `db/models.py` with a migration, the API schema, and its CUAD
   category in `evals/cuad.py`.
-- **A new chat provider**: an adapter in `llm/` implementing `ChatModel`, an entry in
-  `ChatProvider` and `container.build_chat_models`, and prices in `llm/pricing.py`.
+- **A new chat provider**: an adapter in `llm/` implementing `ChatModel`, the mapping of its
+  errors in `provider_errors.py`, an entry in `ChatProvider` and
+  `container.build_chat_models`, and prices in `llm/pricing.py`.
 - **A new webhook event**: a `WebhookEvent` value and a `queue_event` call where it happens.
 
 ## Operations

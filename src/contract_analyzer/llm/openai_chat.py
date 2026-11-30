@@ -10,7 +10,7 @@ from openai.types.chat import (
     ChatCompletionToolParam,
 )
 
-from contract_analyzer.core.errors import ProviderError, ProviderOutputError
+from contract_analyzer.core.errors import ProviderOutputError
 from contract_analyzer.core.usage import Usage
 from contract_analyzer.llm.types import (
     Message,
@@ -23,11 +23,7 @@ from contract_analyzer.llm.types import (
     ToolSpec,
     TurnComplete,
 )
-
-_TRANSIENT_STATUS = frozenset({408, 409, 429})
-# OpenAI answers 429 both for rate limits and for an empty prepaid balance; only the first
-# goes away by waiting.
-_OUT_OF_CREDIT = frozenset({"insufficient_quota", "credit_balance_exhausted"})
+from contract_analyzer.provider_errors import openai_error
 
 
 class OpenAIChatModel:
@@ -54,7 +50,7 @@ class OpenAIChatModel:
                 max_completion_tokens=max_output_tokens,
             )
         except openai.APIError as e:
-            raise _provider_error(e) from e
+            raise openai_error(e, source="openai") from e
         # Usage is read before the reply is parsed, so that a reply that cannot be used
         # still reports what it cost.
         usage = _raw_usage(response.http_response.json())
@@ -96,7 +92,7 @@ class OpenAIChatModel:
                         yield TextDelta(event.delta)
                 completion = await stream.get_final_completion()
         except openai.APIError as e:
-            raise _provider_error(e) from e
+            raise openai_error(e, source="openai") from e
         message = completion.choices[0].message
         calls = tuple(
             ToolCall(call.id, call.function.name, call.function.arguments)
@@ -164,14 +160,3 @@ def _usage(usage: CompletionUsage | None) -> Usage:
     details = usage.prompt_tokens_details
     cached = (details.cached_tokens or 0) if details else 0
     return Usage(usage.prompt_tokens, usage.completion_tokens, cached)
-
-
-def _provider_error(error: openai.APIError) -> ProviderError:
-    if isinstance(error, openai.APIStatusError):
-        out_of_credit = error.code in _OUT_OF_CREDIT or error.type in _OUT_OF_CREDIT
-        retryable = error.status_code in _TRANSIENT_STATUS or error.status_code >= 500
-        return ProviderError(
-            f"openai: HTTP {error.status_code}: {error.message}",
-            transient=retryable and not out_of_credit,
-        )
-    return ProviderError(f"openai: {error.message}", transient=True)

@@ -1,19 +1,16 @@
 from collections.abc import Sequence
 from itertools import batched
 
-import httpx
-import httpx2
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
 
 from contract_analyzer.core.budget import estimate_tokens
-from contract_analyzer.core.errors import ProviderError, ProviderOutputError
+from contract_analyzer.core.errors import ProviderOutputError
 from contract_analyzer.embeddings.types import Embeddings, EmbeddingTask
+from contract_analyzer.provider_errors import GEMINI_TRANSPORT_ERRORS, gemini_error
 
 _BATCH = 100
-# The SDK sends through httpx2 by default, or through httpx when given an httpx client.
-_TRANSPORT_ERRORS = (httpx.TransportError, httpx2.TransportError)
 _TASK_TYPES = {
     EmbeddingTask.DOCUMENT: "RETRIEVAL_DOCUMENT",
     EmbeddingTask.QUERY: "RETRIEVAL_QUERY",
@@ -37,13 +34,8 @@ class GeminiEmbedder:
                 response = await self._client.aio.models.embed_content(
                     model=self.model, contents=list(batch), config=config
                 )
-            except genai_errors.APIError as e:
-                transient = e.code == 429 or e.code >= 500
-                raise ProviderError(
-                    f"gemini embeddings: HTTP {e.code}: {e.message}", transient=transient
-                ) from e
-            except _TRANSPORT_ERRORS as e:
-                raise ProviderError(f"gemini embeddings: {e!r}", transient=True) from e
+            except (genai_errors.APIError, *GEMINI_TRANSPORT_ERRORS) as e:
+                raise gemini_error(e, source="gemini embeddings") from e
             embeddings = response.embeddings or []
             if len(embeddings) != len(batch) or any(item.values is None for item in embeddings):
                 raise ProviderOutputError("gemini embeddings: response does not match the input")
