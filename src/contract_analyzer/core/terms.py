@@ -6,6 +6,7 @@ from enum import StrEnum
 from pydantic import BaseModel, ConfigDict
 
 from contract_analyzer.core.chunking import is_section_title
+from contract_analyzer.core.dates import stated_dates
 from contract_analyzer.core.grounding import (
     MIN_QUOTE_CHARS,
     NormalizedText,
@@ -240,8 +241,6 @@ _MAX_PLACE_CHARS = 120
 _MAX_PARTY_CHARS = 200
 # A date often stands on its own line; the shortest, "May 1, 2000", has eight letters and digits.
 _MIN_DATE_QUOTE_CHARS = 8
-# A numeric date such as 11/4/10 or 9.9.97 may write its year with two digits.
-_NUMERIC_DATE = re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-](\d{4}|\d{2})\b")
 # A legal form a model may add to a name although its quote leaves it out.
 _LEGAL_FORM = re.compile(
     r"[\s,]+(?:inc|incorporated|corp|corporation|co|company|llc|l\.l\.c|ltd|limited|plc|llp"
@@ -276,7 +275,8 @@ class _Grounder:
     def reject(self, field: str, reason: str, quote: str | None) -> None:
         self.issues.append(GroundingIssue(field, reason, quote))
 
-    def date(self, field: str, item: QuotedText, *, year_in_quote: bool) -> Finding[date]:
+    def date(self, field: str, item: QuotedText, *, may_be_derived: bool = False) -> Finding[date]:
+        """A date whose quote states it whole, unless it may be worked out from the quote."""
         if item.value is None or not item.value.strip():
             return Finding(FindingStatus.ABSENT)
         try:
@@ -292,8 +292,8 @@ class _Grounder:
         evidence = self.evidence(field, item.quote, min_chars=_MIN_DATE_QUOTE_CHARS)
         if evidence is None:
             return Finding(FindingStatus.UNVERIFIED)
-        if year_in_quote and not _year_in(evidence.text, value.year):
-            self.reject(field, f"the year {value.year} does not appear in the quote", item.quote)
+        if not may_be_derived and value not in stated_dates(evidence.text):
+            self.reject(field, f"the quote does not state the date {value.isoformat()}", item.quote)
             return Finding(FindingStatus.UNVERIFIED)
         return Finding(FindingStatus.FOUND, value, evidence)
 
@@ -360,12 +360,6 @@ class _Grounder:
         return tuple(parties.values())
 
 
-def _year_in(quote: str, year: int) -> bool:
-    """The quote has the year in full, or its last two digits as the year of a numeric date."""
-    two_digits = f"{year % 100:02d}"
-    return str(year) in quote or two_digits in _NUMERIC_DATE.findall(quote)
-
-
 def _name_in_quote(name: str, quote: str) -> bool:
     """The name is in the quote, or is once a legal form the quote leaves out is removed."""
     quoted = normalize(quote)
@@ -384,9 +378,10 @@ def ground_terms(payload: TermsPayload, text: str) -> GroundedTerms:
     check = _Grounder(text)
     terms = ContractTerms(
         parties=check.parties(payload.parties),
-        agreement_date=check.date("agreement_date", payload.agreement_date, year_in_quote=True),
-        effective_date=check.date("effective_date", payload.effective_date, year_in_quote=True),
-        expiration_date=check.date("expiration_date", payload.expiration_date, year_in_quote=False),
+        agreement_date=check.date("agreement_date", payload.agreement_date),
+        effective_date=check.date("effective_date", payload.effective_date),
+        # The end of the term may follow from its start and length ("three (3) years").
+        expiration_date=check.date("expiration_date", payload.expiration_date, may_be_derived=True),
         governing_law=check.place("governing_law", payload.governing_law),
         auto_renewal=check.clause("auto_renewal", payload.auto_renewal),
         renewal_notice_days=check.days("renewal_notice_days", payload.renewal_notice_days),

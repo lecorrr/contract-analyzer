@@ -109,7 +109,8 @@ def test_a_value_that_its_own_quote_does_not_contain_is_refused() -> None:
     [
         ("March 1, 2024", "is not a date in YYYY-MM-DD form"),
         ("1850-03-01", "is outside 1900-2200"),
-        ("2023-03-01", "the year 2023 does not appear in the quote"),
+        ("2023-03-01", "the quote does not state the date 2023-03-01"),
+        ("2024-03-15", "the quote does not state the date 2024-03-15"),
     ],
 )
 def test_bad_dates_are_refused(value: str, reason: str) -> None:
@@ -122,22 +123,38 @@ def test_bad_dates_are_refused(value: str, reason: str) -> None:
     assert reason in grounded.issues[0].reason
 
 
+@pytest.mark.parametrize("field", ["agreement_date", "effective_date"])
 @pytest.mark.parametrize(
     ("line", "value", "found"),
     [
         ("Signed on 3/1/24 by both parties.", "2024-03-01", True),
         ("Signed on 9.9.97 by both parties.", "1997-09-09", True),
         ("Signed on 3/1/23 by both parties.", "2024-03-01", False),
+        ("Signed on 3/2/24 by both parties.", "2024-03-01", False),
+        ("Signed this ______ day of ______________, 2015.", "2015-01-01", False),
+        ("Signed in March 2015 by both parties.", "2015-03-01", False),
         ("Payment is due within 24 days of signing.", "2024-03-01", False),
     ],
 )
-def test_a_numeric_date_may_give_its_year_in_two_digits(line: str, value: str, found: bool) -> None:
-    payload = terms_payload(agreement_date=QuotedText(value=value, quote=line))
+def test_a_start_date_is_kept_only_when_its_quote_states_that_whole_date(
+    field: str, line: str, value: str, found: bool
+) -> None:
+    payload = terms_payload(**{field: QuotedText(value=value, quote=line)})
 
     grounded = ground_terms(payload, f"{CONTRACT_TEXT}\n{line}")
 
-    reasons = [issue.reason for issue in grounded.issues if issue.field == "agreement_date"]
-    assert reasons == ([] if found else [f"the year {value[:4]} does not appear in the quote"])
+    reasons = [issue.reason for issue in grounded.issues if issue.field == field]
+    assert reasons == ([] if found else [f"the quote does not state the date {value}"])
+
+
+def test_an_expiration_date_may_follow_from_the_start_date_and_the_term() -> None:
+    line = "The initial term is three (3) years from the Effective Date."
+    payload = terms_payload(expiration_date=QuotedText(value="2027-02-28", quote=line))
+
+    grounded = ground_terms(payload, f"{CONTRACT_TEXT}\n{line}")
+
+    assert grounded.terms.expiration_date.status is FindingStatus.FOUND
+    assert grounded.issues == ()
 
 
 HEADED_CLAUSE = (
