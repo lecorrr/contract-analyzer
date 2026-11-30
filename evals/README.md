@@ -27,7 +27,10 @@ The extraction run calls `extract_terms` exactly as the worker does. Contracts l
 `EXTRACTION_MAX_INPUT_TOKENS` are chunked and indexed in an in-memory Qdrant with the
 configured embedder, so the excerpt path is measured too. `--limit` and `--concurrency`
 keep a first run cheap. Results are written to `evals/results/` as JSONL with tokens, cost,
-latency and every grade, so a report can be rebuilt without calling a model again.
+latency and every grade, so a report can be rebuilt without calling a model again. Each grade
+keeps the value and quote next to the lawyers' text, and `replies` keeps every model reply as
+it came back, with the quotes grounding rejected and why, so failures can be read from the file
+alone.
 
 The Evaluate workflow in GitHub Actions does the same on demand, with keys from the
 repository secrets.

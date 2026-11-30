@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from contract_analyzer.core.errors import ProviderError
+from contract_analyzer.core.errors import ProviderError, ProviderOutputError
 from contract_analyzer.core.terms import QuotedNumber, QuotedText, ground_terms
 from contract_analyzer.embeddings.hashing import HashingEmbedder
 from contract_analyzer.embeddings.types import Embeddings, EmbeddingTask
@@ -207,6 +207,19 @@ def test_a_wrong_value_is_graded_wrong(field: str, wrong: QuotedText | QuotedNum
     assert grade.value_correct is False
 
 
+def test_a_grade_keeps_the_value_and_quote_next_to_the_lawyers_text() -> None:
+    case = Case("Supply", CONTRACT_TEXT, gold_for(CONTRACT_TEXT, LABELS))
+    terms = ground_terms(terms_payload(), CONTRACT_TEXT).terms
+
+    grade = next(grade for grade in grade_case(case, terms) if grade.field == "agreement_date")
+
+    assert (grade.value, grade.quote, grade.labels) == (
+        "2024-03-01",
+        "This Supply Agreement is made as of March 1, 2024",
+        ("March 1, 2024",),
+    )
+
+
 def test_party_precision_counts_extracted_names_the_lawyers_also_named() -> None:
     case = Case("Supply", CONTRACT_TEXT, gold_for(CONTRACT_TEXT, {"parties": ["Acme Corporation"]}))
     terms = ground_terms(terms_payload(), CONTRACT_TEXT).terms
@@ -291,6 +304,40 @@ async def test_a_provider_failure_is_recorded_for_its_contract_and_the_run_goes_
 
     assert rows[0]["error"] == "ProviderError: rate limited"
     assert "grades" in rows[1]
+
+
+async def test_a_retry_keeps_each_rejected_quote_and_why() -> None:
+    case = Case("Short", CONTRACT_TEXT, gold_for(CONTRACT_TEXT, LABELS))
+    invented = QuotedText(value="2024-03-01", quote="signed on the first of March 2024 in Paris")
+    chat = ScriptedChatModel()
+    chat.structured.extend([terms_payload(agreement_date=invented), terms_payload()])
+
+    [row] = await run_extraction([case], chat, HashingEmbedder(64), LIMITS, concurrency=1)
+
+    saved = json.loads(json.dumps(row))
+    assert saved["attempts"] == 2
+    first, second = saved["replies"]
+    assert first["issues"] == [
+        {
+            "field": "agreement_date",
+            "reason": "the quote is not in the contract",
+            "quote": invented.quote,
+        }
+    ]
+    assert first["payload"]["agreement_date"] == {"value": "2024-03-01", "quote": invented.quote}
+    assert second["issues"] == []
+
+
+async def test_an_invalid_reply_is_kept_with_its_error() -> None:
+    case = Case("Short", CONTRACT_TEXT, gold_for(CONTRACT_TEXT, LABELS))
+    chat = ScriptedChatModel()
+    chat.structured.extend([ProviderOutputError("the reply was cut off"), terms_payload()])
+
+    [row] = await run_extraction([case], chat, HashingEmbedder(64), LIMITS, concurrency=1)
+
+    invalid, valid = json.loads(json.dumps(row))["replies"]
+    assert invalid == {"invalid": "the reply was cut off"}
+    assert valid["issues"] == []
 
 
 async def test_retrieval_run_scores_every_labelled_field() -> None:

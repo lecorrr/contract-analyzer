@@ -15,24 +15,32 @@ import sys
 import time
 import uuid
 import warnings
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel
 from qdrant_client import AsyncQdrantClient
 
 from contract_analyzer.container import ProviderClients, build_chat_models, build_embedder
 from contract_analyzer.core.chunking import split_into_chunks
-from contract_analyzer.core.errors import ProviderError
+from contract_analyzer.core.errors import ProviderError, ProviderOutputError
 from contract_analyzer.core.prompts import EXTRACTION_PROMPT_VERSION
 from contract_analyzer.core.spans import Span
-from contract_analyzer.core.terms import FIELD_SPECS
+from contract_analyzer.core.terms import FIELD_SPECS, TermsPayload, ground_terms
 from contract_analyzer.embeddings.types import Embedder
 from contract_analyzer.llm.pricing import cost_usd
-from contract_analyzer.llm.types import ChatModel
+from contract_analyzer.llm.types import (
+    ChatModel,
+    Message,
+    StreamEvent,
+    Structured,
+    ToolChoice,
+    ToolSpec,
+)
 from contract_analyzer.search.index import ContractIndex
 from contract_analyzer.services.extraction import ExcerptFinder, ExtractionLimits, extract_terms
 from contract_analyzer.services.retrieval import ChunkInput, Retriever, excerpt_finder
@@ -142,18 +150,23 @@ async def _extract_case(
         "model": chat.model,
         "prompt_version": EXTRACTION_PROMPT_VERSION,
     }
+    recorder = _RecordingChat(chat)
     embedding = _TokenCount()
     started = time.perf_counter()
     try:
         outcome = await extract_terms(
             case.text,
-            chat,
+            recorder,
             max_input_tokens=limits.max_input_tokens,
             max_output_tokens=limits.max_output_tokens,
             find_excerpts=_indexing_excerpt_finder(case, retriever, embedding),
         )
     except ProviderError as e:
-        return row | {"error": f"{type(e).__name__}: {e}", "latency_ms": _elapsed_ms(started)}
+        return row | {
+            "error": f"{type(e).__name__}: {e}",
+            "latency_ms": _elapsed_ms(started),
+            "replies": [_reply_record(reply, case.text) for reply in recorder.replies],
+        }
     matched, extracted = party_matches(case, outcome.terms)
     cost = cost_usd(chat.model, outcome.usage)
     return row | {
@@ -167,8 +180,67 @@ async def _extract_case(
         "unverified": sorted({issue.field for issue in outcome.unverified}),
         "parties_matched": matched,
         "parties_extracted": extracted,
+        "replies": [_reply_record(reply, case.text) for reply in recorder.replies],
         "grades": [asdict(grade) for grade in grade_case(case, outcome.terms)],
     }
+
+
+class _RecordingChat:
+    """Passes calls through to a chat model and keeps every structured reply it returns."""
+
+    def __init__(self, chat: ChatModel) -> None:
+        self.provider = chat.provider
+        self.model = chat.model
+        self.replies: list[BaseModel | ProviderOutputError] = []
+        self._chat = chat
+
+    async def generate_structured[M: BaseModel](
+        self,
+        *,
+        system: str,
+        messages: Sequence[Message],
+        schema: type[M],
+        max_output_tokens: int,
+    ) -> Structured[M]:
+        try:
+            reply = await self._chat.generate_structured(
+                system=system,
+                messages=messages,
+                schema=schema,
+                max_output_tokens=max_output_tokens,
+            )
+        except ProviderOutputError as e:
+            self.replies.append(e)
+            raise
+        self.replies.append(reply.value)
+        return reply
+
+    def stream_turn(
+        self,
+        *,
+        system: str,
+        messages: Sequence[Message],
+        tools: Sequence[ToolSpec],
+        max_output_tokens: int,
+        tool_choice: ToolChoice = "auto",
+    ) -> AsyncIterator[StreamEvent]:
+        return self._chat.stream_turn(
+            system=system,
+            messages=messages,
+            tools=tools,
+            max_output_tokens=max_output_tokens,
+            tool_choice=tool_choice,
+        )
+
+
+def _reply_record(reply: BaseModel | ProviderOutputError, text: str) -> dict[str, Any]:
+    """One reply as the model sent it, with the quotes grounding rejected, or why it was invalid."""
+    if isinstance(reply, ProviderOutputError):
+        return {"invalid": str(reply)}
+    if not isinstance(reply, TermsPayload):
+        raise TypeError(f"expected a TermsPayload reply, got {type(reply).__name__}")
+    issues = [asdict(issue) for issue in ground_terms(reply, text).issues]
+    return {"payload": reply.model_dump(mode="json"), "issues": issues}
 
 
 def _indexing_excerpt_finder(

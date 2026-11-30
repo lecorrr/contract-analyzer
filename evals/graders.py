@@ -45,12 +45,17 @@ _VALUE_FIELDS = {"agreement_date", "effective_date", "governing_law", "renewal_n
 
 @dataclass(frozen=True, slots=True)
 class FieldGrade:
+    """One field's grade, with the value and quote it got and the lawyers' text it was graded on."""
+
     field: str
     labelled: bool
     found: bool
     status: str
     value_correct: bool | None
     evidence_agrees: bool | None
+    value: str | int | bool | None
+    quote: str | None
+    labels: tuple[str, ...]
 
 
 def grade_case(case: Case, terms: ContractTerms) -> list[FieldGrade]:
@@ -62,9 +67,21 @@ def grade_case(case: Case, terms: ContractTerms) -> list[FieldGrade]:
             status=finding.status.value,
             value_correct=_value_correct(field, finding, case.gold[field]),
             evidence_agrees=_evidence_agrees(finding, case.gold[field]),
+            value=_plain(finding.value),
+            quote=finding.evidence.text if finding.evidence else None,
+            labels=tuple(span.text for span in case.gold[field]),
         )
         for field, finding in scalar_findings(terms).items()
     ]
+
+
+def _plain(value: object) -> str | int | bool | None:
+    """A finding's value in a form JSON can hold."""
+    if value is None or isinstance(value, str | int):
+        return value
+    if isinstance(value, date):
+        return value.isoformat()
+    raise TypeError(f"unexpected finding value {value!r}")
 
 
 def party_matches(case: Case, terms: ContractTerms) -> tuple[int, int]:
