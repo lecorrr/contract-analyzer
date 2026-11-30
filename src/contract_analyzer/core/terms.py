@@ -56,7 +56,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         "expiration_date",
         FieldKind.DATE,
         "The date the initial term ends, when the contract states it or it follows directly from "
-        "a stated start date and a fixed term. Null if the term is perpetual or ends on an event.",
+        "a stated start date and a fixed term. Null if the term is perpetual, ends on an event, "
+        "or is counted from an event whose date the contract does not state.",
         "term of this agreement shall expire initial term years",
     ),
     FieldSpec(
@@ -69,23 +70,28 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
     FieldSpec(
         "auto_renewal",
         FieldKind.CLAUSE,
-        "The contract renews or extends after its initial term by itself, or at one party's "
-        "option. An extension that needs both parties to agree is not a renewal.",
+        "The contract renews or extends after its initial term by itself or at one party's "
+        "option, or continues after that term until a party ends it. An extension that needs "
+        "both parties to agree does not count, even if the contract calls it a renewal.",
         "automatically renew successive renewal term extend",
     ),
     FieldSpec(
         "renewal_notice_days",
         FieldKind.DAYS,
-        "How many days before the end of a term a party must give notice to stop an automatic "
-        "renewal. A notice to ask for, exercise or negotiate an extension does not count. "
+        "How many days of notice a party must give to stop an automatic renewal, or to end the "
+        "contract once it continues after its initial term until a party ends it. A notice of a "
+        "wish to renew, or to ask for, exercise or negotiate an extension, does not count. "
         "Convert weeks and months to days (one month is 30 days).",
         "written notice of non-renewal days prior to the end of the term",
     ),
     FieldSpec(
         "termination_for_convenience",
         FieldKind.CLAUSE,
-        "A party may end the contract without cause, usually by giving notice. Ending it by "
-        "mutual agreement, for a breach, or on an event such as insolvency does not count.",
+        "A party may end the contract without cause, usually by giving notice, even if only "
+        "during part of the term (for example after the first year). Ending it by mutual "
+        "agreement, for a breach or because of an event such as insolvency does not count, and "
+        "neither does a notice that stops a renewal or ends the contract once it continues after "
+        "its initial term.",
         "terminate this agreement for any reason or no reason upon written notice convenience",
     ),
     FieldSpec(
@@ -100,8 +106,9 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         "change_of_control",
         FieldKind.CLAUSE,
         "A change of control of a party (merger, acquisition, sale of most assets) lets the "
-        "other party terminate, or requires its consent or a notice. A clause that only lets a "
-        "party assign the contract to its successor in such a deal does not count.",
+        "other party terminate, or requires its consent or a notice. Permission to assign the "
+        "contract without consent to whoever acquires a party's business does not count: it "
+        "removes a restriction instead of adding one.",
         "change of control merger acquisition sale of substantially all assets",
     ),
     FieldSpec(
