@@ -26,7 +26,7 @@ Dependencies point down this list; `make check` enforces it with import-linter.
 2. **Index** (worker). The text is split along its headings into chunks of about 1500
    characters. Each chunk is embedded with its contract title and section in front, and
    stored in Qdrant with a BM25 sparse vector beside the dense one. Embeddings are cached in
-   Redis by content hash.
+   Redis per tenant, by content hash, so a tenant pays once for a text.
 3. **Extract** (worker). A contract within `EXTRACTION_MAX_INPUT_TOKENS` goes to the model
    whole. A longer one is cut to its first 4000 characters plus the passages retrieved for
    each field's query, taken round-robin so every field gets its best passage first. The

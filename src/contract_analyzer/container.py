@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from contract_analyzer.core.errors import ServiceUnavailableError
 from contract_analyzer.db.session import create_engine, create_sessionmaker
-from contract_analyzer.embeddings.cache import CachedEmbedder
+from contract_analyzer.embeddings.cache import EmbeddingCache
 from contract_analyzer.embeddings.gemini_embeddings import GeminiEmbedder
 from contract_analyzer.embeddings.openai_embeddings import OpenAIEmbedder
 from contract_analyzer.embeddings.types import Embedder
@@ -101,14 +101,11 @@ async def build_container(
 
         clients = ProviderClients(settings, stack)
         chat_models = dict(overrides.chat_models or build_chat_models(settings, clients))
-        embedder = CachedEmbedder(
-            overrides.embedder or build_embedder(settings, clients),
-            redis,
-            ttl_s=settings.embedding_cache_ttl_s,
-        )
+        embedder = overrides.embedder or build_embedder(settings, clients)
         index = ContractIndex(qdrant, settings.qdrant_collection)
         await index.ensure_collection(embedder.dimensions)
-        retriever = Retriever(embedder, index)
+        cache = EmbeddingCache(redis, ttl_s=settings.embedding_cache_ttl_s)
+        retriever = Retriever(embedder, index, cache)
 
         webhook_http = overrides.webhook_http
         if webhook_http is None:

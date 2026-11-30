@@ -6,7 +6,8 @@ from itertools import chain, zip_longest
 
 from contract_analyzer.core.spans import Span
 from contract_analyzer.core.sparse import encode_document, encode_query
-from contract_analyzer.embeddings.types import Embedder, EmbeddingTask
+from contract_analyzer.embeddings.cache import EmbeddingCache
+from contract_analyzer.embeddings.types import Embedder, Embeddings, EmbeddingTask
 from contract_analyzer.search.index import ChunkVectors, ContractIndex, SearchHit
 
 
@@ -27,9 +28,12 @@ class SearchResult:
 class Retriever:
     """Embeds chunks and queries, and keeps the hybrid index in step with the database."""
 
-    def __init__(self, embedder: Embedder, index: ContractIndex) -> None:
+    def __init__(
+        self, embedder: Embedder, index: ContractIndex, cache: EmbeddingCache | None = None
+    ) -> None:
         self.embedder = embedder
         self._index = index
+        self._cache = cache
 
     async def index_contract(
         self,
@@ -39,8 +43,8 @@ class Retriever:
         chunks: Sequence[ChunkInput],
     ) -> int:
         """Replace the contract's vectors; returns the embedding tokens billed."""
-        embeddings = await self.embedder.embed(
-            [_with_context(title, chunk) for chunk in chunks], EmbeddingTask.DOCUMENT
+        embeddings = await self._embed(
+            tenant_id, [_with_context(title, chunk) for chunk in chunks], EmbeddingTask.DOCUMENT
         )
         vectors = [
             ChunkVectors(
@@ -64,7 +68,7 @@ class Retriever:
         contract_ids: Sequence[uuid.UUID] | None,
         limit: int,
     ) -> SearchResult:
-        embeddings = await self.embedder.embed([query], EmbeddingTask.QUERY)
+        embeddings = await self._embed(tenant_id, [query], EmbeddingTask.QUERY)
         hits = await self._index.search(
             tenant_id,
             embeddings.vectors[0],
@@ -76,6 +80,13 @@ class Retriever:
 
     async def remove_contract(self, tenant_id: uuid.UUID, contract_id: uuid.UUID) -> None:
         await self._index.delete_contract(tenant_id, contract_id)
+
+    async def _embed(
+        self, tenant_id: uuid.UUID, texts: Sequence[str], task: EmbeddingTask
+    ) -> Embeddings:
+        if self._cache is None:
+            return await self.embedder.embed(texts, task)
+        return await self._cache.embed(self.embedder, tenant_id, texts, task)
 
 
 def _with_context(title: str, chunk: ChunkInput) -> str:

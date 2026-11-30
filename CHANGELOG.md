@@ -52,6 +52,10 @@ follow [Semantic Versioning](https://semver.org/).
 - Extraction with Gemini failed with HTTP 400. The SDK converted the reply schema to
   Gemini's OpenAPI-style schema, which has no `additionalProperties`; the schema is now sent
   as JSON Schema.
+- The embedding cache was shared between tenants. A tenant was not billed for a text that
+  another tenant had embedded, and could tell from its bill that the text had been seen.
+  Cache keys now include the tenant, as the architecture notes already said. Entries
+  written before the change are no longer read and expire on their own.
 
 ## [0.1.0] - 2026-11-28
 

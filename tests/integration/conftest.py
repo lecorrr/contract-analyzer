@@ -28,6 +28,7 @@ from contract_analyzer.api.app import create_app
 from contract_analyzer.container import Container, Overrides
 from contract_analyzer.core.enums import Scope
 from contract_analyzer.embeddings.hashing import HashingEmbedder
+from contract_analyzer.embeddings.types import Embedder
 from contract_analyzer.llm.scripted import ScriptedChatModel
 from contract_analyzer.services import auth
 from contract_analyzer.settings import Settings
@@ -246,7 +247,12 @@ class Tenant:
 
 
 @pytest.fixture
-async def harness(settings: Settings, redis_url: str) -> AsyncIterator[Harness]:
+def embedder() -> Embedder:
+    return HashingEmbedder()
+
+
+@pytest.fixture
+async def harness(settings: Settings, redis_url: str, embedder: Embedder) -> AsyncIterator[Harness]:
     chat = ScriptedChatModel(provider="openai", model="gpt-5.4-mini")
     gemini = ScriptedChatModel(provider="gemini", model="gemini-3.5-flash")
     receiver = WebhookReceiver()
@@ -255,7 +261,7 @@ async def harness(settings: Settings, redis_url: str) -> AsyncIterator[Harness]:
         settings,
         Overrides(
             chat_models={"openai": chat, "gemini": gemini},
-            embedder=HashingEmbedder(),
+            embedder=embedder,
             webhook_http=webhook_http,
         ),
     )
