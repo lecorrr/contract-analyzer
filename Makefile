@@ -20,6 +20,7 @@ CUAD_URL := https://github.com/TheAtticusProject/cuad/raw/main/data.zip
 CUAD_SHA256 := f8161d18bea4e9c05e78fa6dda61c19c846fb8087ea969c172753bc2f45b999a
 CUAD_ZIP := evals/data/cuad_data.zip
 SET ?= test
+PROVIDER ?=
 
 help:
 	@echo "install        install dependencies from uv.lock"
@@ -33,7 +34,8 @@ help:
 	@echo "services       start PostgreSQL, Redis and Qdrant from compose.yaml"
 	@echo "services-down  stop them (data volumes are kept)"
 	@echo "eval-data      download and verify the CUAD dataset for evals/"
-	@echo "eval           run the extraction on CUAD's test set (SET=dev: the development set)"
+	@echo "eval           run the extraction on CUAD's test set (SET=dev: the development set;"
+	@echo "               PROVIDER=anthropic or gemini: that provider instead of LLM_PROVIDER)"
 
 install:
 	uv sync --locked
@@ -82,7 +84,7 @@ services-down:
 eval-data: $(CUAD_ZIP)
 
 eval: $(CUAD_ZIP)
-	uv run python -m evals.run extraction --set $(SET)
+	uv run python -m evals.run extraction --set $(SET)$(if $(PROVIDER), --provider $(PROVIDER))
 
 $(CUAD_ZIP):
 	mkdir -p $(@D)
