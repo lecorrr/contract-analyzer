@@ -3,6 +3,25 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.2] - 2026-11-30
+
+### Added
+
+- `python -m evals.regrade` grades saved results again with the current graders, from the
+  values each run recorded.
+
+### Fixed
+
+- The grader read the lawyers' dates with patterns of its own, which missed forms they use,
+  such as "20t h day of November, 2018" and "July 11 , 2006", so those values went
+  unchecked. It now reads them the way grounding reads a quote; a numeric date counts in
+  either order.
+- A date the lawyers marked where the contract leaves it blank ("April ____, 2003") counted
+  as labelled, so a date made up for it was graded as found and leaving it out as a miss. It
+  now counts as not marked. The result files are graded again and both READMEs updated: in
+  the provider comparison, each gpt-5.4-mini run has one more wrong find and each Haiku run
+  one miss fewer.
+
 ## [0.2.1] - 2026-11-30
 
 ### Fixed

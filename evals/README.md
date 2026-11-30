@@ -84,6 +84,12 @@ development contracts, one per prompt version; and one retrieval run with
 30 November. The files are in `results/`;
 `uv run python -m evals.report evals/results/<file>` rebuilds a run's tables.
 
+Their grades come from the current graders: `python -m evals.regrade` worked them out again
+after the fixes in `6078796`, from the values each run recorded. A date the lawyers marked as
+a blank, in 10 contracts across the two sets, now counts as not marked, and the dates of three
+development contracts that the old reader missed ("20t h day of November, 2018") are now
+checked.
+
 ### Grounding bugs the runs found
 
 Reading the failures of the first test runs found two bugs, fixed in `17463a2`. A date
@@ -94,7 +100,7 @@ was refused, which left that contract without parties. Runs 4 and 5 include the 
 
 | | runs 1, 2, 3 | runs 4, 5 |
 |---|---|---|
-| Agreement date found, of 29 labelled | 26, 28, 28 | 29, 29 |
+| Agreement date found, of 28 labelled | 26, 27, 27 | 28, 28 |
 | Agreement date unverified | 2, 1, 1 | 0, 0 |
 | Agreement date value correct, of 28 | 23, 24, 24 | 25, 25 |
 | Contracts left without a verified party | 1, 1, 0 | 0, 0 |
@@ -116,10 +122,10 @@ contains its year, so a day the contract leaves blank passed with a made-up one.
 in run 7. Since `75459ed` an agreement or effective date must be written in full in its
 quote. On the stored replies of every run, with no model call, that withholds 38 dates
 across the runs, from 7 contracts, and each one is a day left blank, such as "August __,
-2019"; no date that a contract states is refused. The lawyers marked these blanks as the
-date, so the grader counted any date there as found, and it counts each refusal as a miss:
-one more in runs 2, 4, 6 and 7, and 8 or 9 more in each development run. The service would
-send each refusal back once with its reason; these numbers do not include that retry.
+2019"; no date that a contract states is refused. Each of those dates counts as reported
+where the lawyers marked nothing, so the rule takes one such field from runs 2, 4, 6 and 7,
+and 8 or 9 from each development run. The service would send each refusal back once with its
+reason; these numbers do not include that retry.
 
 The tables below show the runs as they were recorded, before these two rules.
 
@@ -133,8 +139,8 @@ wording gives.
 
 | development set, 50 contracts | v1 | v2 | v3 | v4 |
 |---|---|---|---|---|
-| Fields reported where the lawyers marked nothing | 41 | 30 | 34 | 30 |
-| Labelled fields not found | 55 | 59 | 56 | 51 |
+| Fields reported where the lawyers marked nothing | 50 | 38 | 42 | 39 |
+| Labelled fields not found | 49 | 52 | 49 | 45 |
 | Auto-renewal, wrong finds | 5 | 1 | 3 | 1 |
 | Termination for convenience, wrong finds | 10 | 6 | 6 | 8 |
 | Change of control, wrong finds | 5 | 5 | 2 | 2 |
@@ -151,7 +157,8 @@ fields.
   given only where the contract states it. Most of the fields v2 left empty that v1 had
   filled are dates it declined to invent: a blank such as "April ____, 2003", "the date of
   the Closing", or a term counted from a first purchase order. v1's dates there were made
-  up, and the grader still counted them as found.
+  up. One given for a blank counts as reported where the lawyers marked nothing; the grader
+  cannot check the others, so it counts them as found.
 - **v3** counted the notice that ends a month-to-month continuation as a renewal notice and
   not as termination for convenience, and kept permission to assign the contract to a buyer
   out of change of control. It also asked for no expiration date when the term is counted
@@ -169,7 +176,7 @@ of a prompt differ, the table gives the range.
 
 | field | labelled | precision, v1 → v4 | recall, v1 → v4 | value correct, v4 (95% interval) | quote on lawyers' span, v4 |
 |---|---:|---|---|---|---|
-| agreement_date | 29 | 0.97-1.00 → 1.00 | 1.00 → 0.97-1.00 | 25/28, 26/28 (0.73-0.98) | 0.93 |
+| agreement_date | 28 | 0.93-0.97 → 0.96-0.97 | 1.00 → 0.96-1.00 | 25/28, 26/28 (0.73-0.98) | 0.93 |
 | effective_date | 23 | 0.81 → 0.82-0.84 | 0.74 → 0.70-0.78 | 14/18 (0.55-0.91) | 0.72-0.88 |
 | expiration_date | 21 | 0.87 → 0.86-0.87 | 0.62 → 0.57-0.62 | - | 0.85-1.00 |
 | governing_law | 24 | 0.96 → 0.96-1.00 | 1.00 → 1.00 | 24/24 (0.86-1.00) | 0.96 |
@@ -182,8 +189,8 @@ of a prompt differ, the table gives the range.
 | exclusivity | 9 | 0.69-0.80 → 0.69-0.82 | 0.89-1.00 → 1.00 | - | 0.78-0.89 |
 | liability_cap | 13 | 0.73-0.78 → 0.78-0.86 | 0.54-0.62 → 0.46-0.54 | - | 0.83-1.00 |
 
-Both v4 runs report fewer fields the lawyers did not mark than both v1 runs, 23 and 19
-against 30 and 33, while two runs of one prompt differ by 3 or 4. Labelled fields not found
+Both v4 runs report fewer fields the lawyers did not mark than both v1 runs, 24 and 20
+against 31 and 34, while two runs of one prompt differ by 3 or 4. Labelled fields not found
 stay at 24 and 24, against 24 and 21. The drop is where the tuning aimed: auto-renewal,
 renewal notice and change of control. In both v4 runs all 30 contracts finished without an
 error, 6 used the excerpt path, 7 and 6 needed the retry (9 and 8 with v1), and 3 and 2 of
@@ -203,7 +210,7 @@ always goes to the model with its first 4000 characters, where dates are usually
 
 | field | wrong finds, gpt-5.4-mini | wrong finds, haiku | misses, gpt-5.4-mini | misses, haiku |
 |---|---|---|---|---|
-| agreement_date | 0, 0 | 0, 0 | 0, 1 | 3, 3 |
+| agreement_date | 1, 1 | 0, 0 | 0, 1 | 2, 2 |
 | effective_date | 4, 3 | 1, 1 | 5, 7 | 6, 5 |
 | expiration_date | 2, 2 | 1, 1 | 9, 8 | 9, 9 |
 | governing_law | 1, 0 | 0, 0 | 0, 0 | 0, 0 |
@@ -215,19 +222,21 @@ always goes to the model with its first 4000 characters, where dates are usually
 | non_compete | 0, 0 | 0, 0 | 1, 1 | 1, 1 |
 | exclusivity | 4, 2 | 3, 2 | 0, 0 | 0, 0 |
 | liability_cap | 1, 2 | 1, 1 | 7, 6 | 7, 7 |
-| all fields | 23, 19 | 13, 10 | 24, 24 | 28, 27 |
+| all fields | 24, 20 | 13, 10 | 24, 24 | 27, 26 |
 
-- **Haiku keeps to the definitions more closely.** Nine of gpt-5.4-mini's wrong finds come
+- **Haiku keeps to the definitions more closely.** Ten of gpt-5.4-mini's wrong finds come
   back in both of its runs and in neither Haiku run. Among them: a notice to agree or
-  negotiate an extension reported as a renewal notice (Accelerated Technologies, ChipMOS),
-  and an effective date for a contract that is only "dated as of" a date (HC2, Spôk), both
-  of which v4's definitions exclude. Haiku has one wrong find of its own in both runs: a
-  sentence on how to send a notice, taken as termination for convenience (PC Quote).
-- **Some misses are right answers.** Haiku leaves out three agreement dates in both runs.
-  Soupman's contract leaves its date blank ("______ day of ______________, 2015"), where
-  gpt-5.4-mini gave 1 January 2015 in one run and 14 August 2015 in the other, and the
-  grader counts both as found. West Pharmaceutical's parties signed on different days, and
-  gpt-5.4-mini gave the date the lawyers did not mark. Thrivent's is a real miss, which
+  negotiate an extension reported as a renewal notice (Accelerated Technologies, ChipMOS) and
+  an effective date for a contract that is only "dated as of" a date (HC2, Spôk), both of
+  which v4's definitions exclude, and a date made up where the contract leaves it blank
+  (Soupman). Haiku has one wrong find of its own in both runs: a sentence on how to send a
+  notice, taken as termination for convenience (PC Quote).
+- **Leaving a date out can be right.** Soupman's contract leaves its date blank ("______
+  day of ______________, 2015"). Haiku left it out in both runs, while gpt-5.4-mini gave
+  1 January 2015 in one run and 14 August 2015 in the other. Until `6078796` the grader
+  counted those dates as found and leaving the date out as a miss. Of Haiku's two
+  agreement-date misses, West Pharmaceutical's parties signed on different days, and
+  gpt-5.4-mini gave the date the lawyers did not mark; Thrivent's is a real miss, which
   gpt-5.4-mini also made in one run.
 - **Grounding let the invented dates through.** It checked that a date's quote contained
   the year, not the day and month, so a made-up day in the right year passed. It now
@@ -291,8 +300,8 @@ always goes to the model with its first 4000 characters, where dates are usually
   ranges and why prompt versions were compared contract by contract, not by totals.
 - Grounding checks that a quote states its date, not that it is the date the field asks
   for: runs 3 and 5 gave Soupman's filing date, quoted from an EDGAR page footer. The grader
-  cannot check a date the lawyers did not write in full, so it counts any date given there
-  as found and a withheld one as a miss.
+  cannot check a date the lawyers define by an event rather than write out ("the date of the
+  Closing"), so it counts any date given there as found.
 - The prompt was tuned on the development set only, and the test set was run with v4 once
   it was fixed. The grounding fixes in `17463a2` came from reading failures on the test
   contracts; they are general rules with their own unit tests, but a fresh sample from the
