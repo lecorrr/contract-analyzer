@@ -3,7 +3,7 @@ from datetime import date
 
 from contract_analyzer.core.terms import FIELD_SPECS, GroundingIssue
 
-EXTRACTION_PROMPT_VERSION = "extraction-v3"
+EXTRACTION_PROMPT_VERSION = "extraction-v4"
 ASSISTANT_PROMPT_VERSION = "assistant-v1"
 
 _FIELD_LINES = "\n".join(f"- {spec.name}: {spec.definition}" for spec in FIELD_SPECS)

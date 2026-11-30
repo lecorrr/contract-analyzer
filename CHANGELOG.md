@@ -14,16 +14,17 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Extraction prompt `extraction-v3`, tuned on the development set. Field definitions say
-  what does not count where the model over-reported: an extension both parties must agree
-  to is not auto-renewal; a notice asking for an extension is not notice to stop a
-  renewal; termination by mutual agreement, for a breach or on an event, or by a notice
-  that stops a renewal, is not termination for convenience; a clause that only binds
-  successors and assigns is not anti-assignment; and permission to assign to a buyer is
-  not change of control. A contract that continues after its initial term until a party
-  ends it counts as renewing. The agreement date is the date the contract is made as of,
-  and no date is worked out from an event the contract does not date. Quotes come from the
-  clause that states the term, not a heading or recital, and stop at a page break.
+- Extraction prompt `extraction-v4`, tuned over three versions on the development set.
+  Field definitions say what does not count where the model over-reported: an extension
+  both parties must agree to is not auto-renewal; a notice asking for an extension is not
+  notice to stop a renewal; termination by mutual agreement, for a breach or on an event,
+  or by a notice that stops a renewal, is not termination for convenience; a clause that
+  only binds successors and assigns is not anti-assignment; and permission to assign to a
+  buyer is not change of control. The notice that ends a contract continuing after its
+  initial term counts as notice to stop a renewal. The agreement date is the date the
+  contract is made as of, and a date defined by an event is given only where the contract
+  states it. Quotes come from the clause that states the term, not a heading or recital,
+  and stop at a page break.
 - Evaluation results keep every model reply, with the quotes grounding rejected and why,
   and each grade's value and quote next to the lawyers' text.
 

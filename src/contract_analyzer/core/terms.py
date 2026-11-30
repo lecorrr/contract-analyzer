@@ -56,8 +56,7 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
         "expiration_date",
         FieldKind.DATE,
         "The date the initial term ends, when the contract states it or it follows directly from "
-        "a stated start date and a fixed term. Null if the term is perpetual, ends on an event, "
-        "or is counted from an event whose date the contract does not state.",
+        "a stated start date and a fixed term. Null if the term is perpetual or ends on an event.",
         "term of this agreement shall expire initial term years",
     ),
     FieldSpec(
@@ -70,9 +69,8 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
     FieldSpec(
         "auto_renewal",
         FieldKind.CLAUSE,
-        "The contract renews or extends after its initial term by itself or at one party's "
-        "option, or continues after that term until a party ends it. An extension that needs "
-        "both parties to agree does not count, even if the contract calls it a renewal.",
+        "The contract renews or extends after its initial term by itself, or at one party's "
+        "option. An extension that needs both parties to agree is not a renewal.",
         "automatically renew successive renewal term extend",
     ),
     FieldSpec(
