@@ -93,6 +93,12 @@ def _trim(text: str, start: int, end: int) -> tuple[int, int]:
     return start, end
 
 
+def is_section_title(text: str) -> bool:
+    """A numbered section title on its own, such as "11.3 Termination Upon Change of Control"."""
+    line = " ".join(text.split())
+    return len(line) <= _MAX_HEADING_CHARS and _is_numbered_title(line)
+
+
 def _heading_text(line: str) -> str | None:
     if len(line) > _MAX_HEADING_CHARS:
         return None

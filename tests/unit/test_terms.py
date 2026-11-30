@@ -140,6 +140,32 @@ def test_a_numeric_date_may_give_its_year_in_two_digits(line: str, value: str, f
     assert reasons == ([] if found else [f"the year {value[:4]} does not appear in the quote"])
 
 
+HEADED_CLAUSE = (
+    "11.3 Termination Upon Change of Control\n"
+    "Either party may terminate this Agreement if the other party undergoes a change of control.\n"
+    "NEITHER PARTY SHALL BE LIABLE FOR ANY INDIRECT OR CONSEQUENTIAL DAMAGES."
+)
+
+
+@pytest.mark.parametrize(
+    ("quote", "found"),
+    [
+        ("11.3 Termination Upon Change of Control", False),
+        ("Termination Upon Change of Control Either party may terminate this Agreement", True),
+        ("Either party may terminate this Agreement if the other party undergoes", True),
+        ("NEITHER PARTY SHALL BE LIABLE FOR ANY INDIRECT OR CONSEQUENTIAL DAMAGES.", True),
+    ],
+    ids=["heading only", "heading and clause", "clause", "clause in capitals"],
+)
+def test_a_section_heading_alone_is_not_evidence_of_a_clause(quote: str, found: bool) -> None:
+    payload = terms_payload(change_of_control=ClauseFinding(present=True, quote=quote))
+
+    grounded = ground_terms(payload, f"{CONTRACT_TEXT}\n{HEADED_CLAUSE}")
+
+    reasons = [issue.reason for issue in grounded.issues if issue.field == "change_of_control"]
+    assert reasons == ([] if found else ["the quote is a section heading; quote the clause itself"])
+
+
 @pytest.mark.parametrize("days", [-1, 3651])
 def test_notice_days_out_of_range_are_refused(days: int) -> None:
     quote = "unless either party gives written notice of non-renewal at least sixty (60) days"

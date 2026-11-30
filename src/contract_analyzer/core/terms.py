@@ -5,6 +5,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
+from contract_analyzer.core.chunking import is_section_title
 from contract_analyzer.core.grounding import (
     MIN_QUOTE_CHARS,
     NormalizedText,
@@ -334,6 +335,10 @@ class _Grounder:
             return Finding(FindingStatus.ABSENT)
         evidence = self.evidence(field, item.quote)
         if evidence is None:
+            return Finding(FindingStatus.UNVERIFIED)
+        if is_section_title(evidence.text):
+            reason = "the quote is a section heading; quote the clause itself"
+            self.reject(field, reason, item.quote)
             return Finding(FindingStatus.UNVERIFIED)
         return Finding(FindingStatus.FOUND, True, evidence)
 
