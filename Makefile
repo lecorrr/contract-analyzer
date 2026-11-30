@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format check test env up down smoke services services-down eval-data
+.PHONY: help install format check test env up down smoke services services-down eval-data eval
 
 -include .env
 POSTGRES_PORT ?= 5432
@@ -19,6 +19,7 @@ unexport PYTHONPATH
 CUAD_URL := https://github.com/TheAtticusProject/cuad/raw/main/data.zip
 CUAD_SHA256 := f8161d18bea4e9c05e78fa6dda61c19c846fb8087ea969c172753bc2f45b999a
 CUAD_ZIP := evals/data/cuad_data.zip
+SET ?= test
 
 help:
 	@echo "install        install dependencies from uv.lock"
@@ -32,6 +33,7 @@ help:
 	@echo "services       start PostgreSQL, Redis and Qdrant from compose.yaml"
 	@echo "services-down  stop them (data volumes are kept)"
 	@echo "eval-data      download and verify the CUAD dataset for evals/"
+	@echo "eval           run the extraction on CUAD's test set (SET=dev: the development set)"
 
 install:
 	uv sync --locked
@@ -78,6 +80,9 @@ services-down:
 	docker compose stop postgres redis qdrant
 
 eval-data: $(CUAD_ZIP)
+
+eval: $(CUAD_ZIP)
+	uv run python -m evals.run extraction --set $(SET)
 
 $(CUAD_ZIP):
 	mkdir -p $(@D)

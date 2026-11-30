@@ -45,7 +45,7 @@ from contract_analyzer.search.index import ContractIndex
 from contract_analyzer.services.extraction import ExcerptFinder, ExtractionLimits, extract_terms
 from contract_analyzer.services.retrieval import ChunkInput, Retriever, excerpt_finder
 from contract_analyzer.settings import ProviderSettings
-from evals.cuad import DEFAULT_MANIFEST, Case, load_cases
+from evals.cuad import DEFAULT_MANIFEST, Case, load_cases, load_dev_cases
 from evals.graders import grade_case, party_matches
 from evals.report import summarize
 
@@ -265,7 +265,10 @@ def _elapsed_ms(started: float) -> int:
 
 async def _run(args: argparse.Namespace) -> Path:
     settings = ProviderSettings()
-    cases = load_cases(args.data, args.manifest, args.limit)
+    if args.set == "dev":
+        cases = load_dev_cases(args.data, limit=args.limit)
+    else:
+        cases = load_cases(args.data, args.manifest, args.limit)
     async with AsyncExitStack() as stack:
         clients = ProviderClients(settings, stack)
         embedder = build_embedder(settings, clients)
@@ -283,9 +286,10 @@ async def _run(args: argparse.Namespace) -> Path:
             )
             rows = await run_extraction(cases, chat, embedder, limits, args.concurrency)
             name = f"{provider}-{chat.model}"
+    rows = [row | {"set": args.set} for row in rows]
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     results: Path = args.output
-    output = results / f"{stamp}-{args.mode}-{name}.jsonl"
+    output = results / f"{stamp}-{args.set}-{args.mode}-{name}.jsonl"
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     print(summarize(rows))
@@ -305,6 +309,12 @@ def _at_least_one(value: str) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals.run", description=__doc__)
     parser.add_argument("mode", choices=["extraction", "retrieval"])
+    parser.add_argument(
+        "--set",
+        choices=["test", "dev"],
+        default="test",
+        help="test: the 30 contracts of the manifest; dev: the development set for tuning",
+    )
     parser.add_argument("--provider", choices=["openai", "anthropic", "gemini"])
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)

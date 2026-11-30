@@ -14,7 +14,7 @@ from contract_analyzer.embeddings.types import Embeddings, EmbeddingTask
 from contract_analyzer.llm.scripted import ScriptedChatModel
 from contract_analyzer.services.extraction import ExtractionLimits
 from evals import report
-from evals.cuad import CATEGORIES, Case, GoldSpan, load_cases
+from evals.cuad import CATEGORIES, Case, GoldSpan, load_cases, load_dev_cases
 from evals.graders import gold_date, gold_days, grade_case, party_matches, wilson_interval
 from evals.run import main, run_extraction, run_retrieval
 from tests.factories import CONTRACT_TEXT, terms_payload
@@ -77,6 +77,17 @@ def write_cuad(directory: Path, documents: list[dict[str, Any]]) -> tuple[Path, 
     manifest = directory / "manifest.json"
     manifest.write_text(json.dumps({"contracts": [d["title"] for d in documents]}))
     return data, manifest
+
+
+def write_cuad_archive(
+    directory: Path, every: list[dict[str, Any]], test: list[dict[str, Any]]
+) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    data = directory / "data.zip"
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("CUADv1.json", json.dumps({"version": "v1", "data": every}))
+        archive.writestr("test.json", json.dumps({"version": "test", "data": test}))
+    return data
 
 
 def label(text: str) -> list[GoldSpan]:
@@ -269,6 +280,34 @@ def test_a_label_whose_offset_does_not_match_its_text_is_an_error(tmp_path: Path
         load_cases(data, manifest)
 
 
+def test_the_development_set_is_fixed_and_leaves_the_test_set_out(tmp_path: Path) -> None:
+    documents = [cuad_document(f"Contract {n}", CONTRACT_TEXT, LABELS) for n in range(8)]
+    data = write_cuad_archive(tmp_path / "a", documents, documents[:3])
+    reordered = write_cuad_archive(tmp_path / "b", documents[::-1], documents[:3])
+
+    chosen = [case.title for case in load_dev_cases(data, size=4)]
+
+    assert len(chosen) == 4
+    assert [case.title for case in load_dev_cases(reordered, size=4)] == chosen
+    every = {case.title for case in load_dev_cases(data, size=100)}
+    assert every == {f"Contract {n}" for n in range(3, 8)}
+
+
+def test_a_development_set_needs_the_file_with_every_contract(tmp_path: Path) -> None:
+    data, _ = write_cuad(tmp_path, [cuad_document("Supply", CONTRACT_TEXT, LABELS)])
+
+    with pytest.raises(ValueError, match=r"no CUADv1\.json"):
+        load_dev_cases(data)
+
+
+def test_test_contracts_missing_from_the_full_file_are_refused(tmp_path: Path) -> None:
+    documents = [cuad_document(f"Contract {n}", CONTRACT_TEXT, LABELS) for n in range(3)]
+    data = write_cuad_archive(tmp_path, documents[1:], documents[:2])
+
+    with pytest.raises(ValueError, match="the sets could overlap"):
+        load_dev_cases(data)
+
+
 async def test_extraction_run_grades_short_contracts_whole_and_long_ones_from_excerpts() -> None:
     cases = [
         Case("Short", CONTRACT_TEXT, gold_for(CONTRACT_TEXT, LABELS)),
@@ -358,10 +397,10 @@ async def test_report_summarises_extraction_errors_and_retrieval(tmp_path: Path)
 
     summary = report.summarize(rows)
 
-    assert "### Extraction: scripted / scripted-1 / extraction-v1" in summary
+    assert "### Extraction, test set: scripted / scripted-1 / extraction-v1" in summary
     assert "| agreement_date " in summary
     assert "1.00 (1/1)" in summary
-    assert "### Retrieval: hashing" in summary
+    assert "### Retrieval, test set: hashing" in summary
     assert "| all " in summary
     assert report.summarize([]) == "No results."
     assert "### Extraction" in report.summarize(rows[1:2])
@@ -371,10 +410,23 @@ async def test_report_summarises_extraction_errors_and_retrieval(tmp_path: Path)
     assert report.main([str(results)]) == 0
 
 
+async def test_the_report_keeps_the_development_and_test_sets_apart() -> None:
+    case = Case("Short", CONTRACT_TEXT, gold_for(CONTRACT_TEXT, LABELS))
+    chat = ScriptedChatModel()
+    chat.structured.extend([terms_payload(), terms_payload()])
+    rows = await run_extraction([case, case], chat, HashingEmbedder(64), LIMITS, concurrency=1)
+
+    summary = report.summarize([rows[0], rows[1] | {"set": "dev"}])
+
+    assert "### Extraction, test set: scripted / scripted-1 / extraction-v1" in summary
+    assert "### Extraction, dev set: scripted / scripted-1 / extraction-v1" in summary
+
+
 @pytest.mark.parametrize(
     ("arguments", "message"),
     [
         (["extraction", "--data", "missing.zip"], "make eval-data"),
+        (["extraction", "--set", "train"], "invalid choice: 'train'"),
         (["extraction", "--concurrency", "0"], "must be 1 or more"),
         (["retrieval", "--limit", "many"], "not a whole number"),
     ],

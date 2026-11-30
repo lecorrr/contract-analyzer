@@ -20,21 +20,30 @@ _RUN_KEYS = ["provider", "model", "prompt_version"]
 
 def summarize(rows: Sequence[dict[str, Any]]) -> str:
     sections = []
-    extraction = pd.DataFrame([row for row in rows if row.get("kind") == "extraction"])
+    extraction = _with_set(pd.DataFrame([row for row in rows if row.get("kind") == "extraction"]))
     if not extraction.empty:
-        for keys, runs in extraction.groupby(_RUN_KEYS, sort=False):
-            sections.append(_extraction_section(" / ".join(map(str, keys)), runs))
-    retrieval = pd.DataFrame([row for row in rows if row.get("kind") == "retrieval"])
+        for (name, *keys), runs in extraction.groupby(["set", *_RUN_KEYS], sort=False):
+            title = f"{name} set: {' / '.join(map(str, keys))}"
+            sections.append(_extraction_section(title, runs))
+    retrieval = _with_set(pd.DataFrame([row for row in rows if row.get("kind") == "retrieval"]))
     if not retrieval.empty:
-        for embedder, results in retrieval.groupby("embedder", sort=False):
-            sections.append(_retrieval_section(str(embedder), results))
+        for (name, embedder), results in retrieval.groupby(["set", "embedder"], sort=False):
+            sections.append(_retrieval_section(f"{name} set: {embedder}", results))
     return "\n\n".join(sections) or "No results."
+
+
+def _with_set(frame: pd.DataFrame) -> pd.DataFrame:
+    """Results from before the development set existed were all on the test set."""
+    if frame.empty:
+        return frame
+    sets = frame["set"].fillna("test") if "set" in frame.columns else "test"
+    return frame.assign(set=sets)
 
 
 def _extraction_section(title: str, runs: pd.DataFrame) -> str:
     failed = runs["error"].notna() if "error" in runs.columns else pd.Series(False, runs.index)
     finished = runs[~failed]
-    parts = [f"### Extraction: {title}", _overview(runs, finished).to_markdown(index=False)]
+    parts = [f"### Extraction, {title}", _overview(runs, finished).to_markdown(index=False)]
     if not finished.empty:
         grades = pd.DataFrame([grade for row in finished["grades"] for grade in row])
         fields = [
@@ -95,7 +104,7 @@ def _field_row(field: str, grades: pd.DataFrame) -> dict[str, Any]:
     }
 
 
-def _retrieval_section(embedder: str, results: pd.DataFrame) -> str:
+def _retrieval_section(title: str, results: pd.DataFrame) -> str:
     recall_columns = [column for column in results.columns if column.startswith("recall@")]
     by_field = dict(list(results.groupby("field", sort=False)))
     rows = [
@@ -111,7 +120,7 @@ def _retrieval_section(embedder: str, results: pd.DataFrame) -> str:
         {"field": "all", "labelled": len(results)}
         | {column: _ratio(int(results[column].sum()), len(results)) for column in recall_columns}
     )
-    return f"### Retrieval: {embedder}\n\n{pd.DataFrame(rows).to_markdown(index=False)}"
+    return f"### Retrieval, {title}\n\n{pd.DataFrame(rows).to_markdown(index=False)}"
 
 
 def _ratio(passed: int, total: int) -> str:

@@ -8,8 +8,10 @@ Measures the extraction on real contracts with labels a model did not write.
 commercial contracts from SEC filings, in which lawyers marked the passages for 41 clause
 categories. Thirteen categories match the fields this service extracts; the mapping is
 `CATEGORIES` in `cuad.py`. `cuad_manifest.json` fixes 30 contracts from the test split
-(seed 2026), so runs are comparable. The prompts contain no CUAD text. Keep it that way:
-tune prompts on contracts from the train split, so these 30 stay a test set.
+(seed 2026), so runs are comparable. The prompts contain no CUAD text. Keep it that way,
+and tune prompts on the development set, so these 30 stay a test set: 50 contracts of
+`CUADv1.json` that are not in `test.json`, the first 50 by the SHA-256 of a fixed seed and
+the title, so the set is the same on every machine and never overlaps the test set.
 
 `make eval-data` downloads `data.zip` into `evals/data/` and checks its SHA-256.
 
@@ -18,10 +20,15 @@ tune prompts on contracts from the train split, so these 30 stay a test set.
 Keys and models come from the same variables as the service (`.env` works).
 
 ```sh
+make eval SET=dev                                             # tune on the development set
+make eval                                                     # then confirm on the test set
 uv run python -m evals.run extraction --provider anthropic    # one row per contract
 uv run python -m evals.run retrieval                          # one row per labelled field
 uv run python -m evals.report evals/results/*.jsonl           # tables from saved runs
 ```
+
+`--set dev` selects the development set on the command line; result files and report
+sections name the set they come from.
 
 The extraction run calls `extract_terms` exactly as the worker does. Contracts longer than
 `EXTRACTION_MAX_INPUT_TOKENS` are chunked and indexed in an in-memory Qdrant with the

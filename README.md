@@ -185,7 +185,8 @@ lawyers marked. Retrieval is measured separately as recall@k.
 
 ```sh
 make eval-data
-uv run python -m evals.run extraction --provider openai
+make eval SET=dev    # tune prompts on 50 contracts outside the test set
+make eval            # confirm on the 30 test contracts
 uv run python -m evals.run retrieval
 ```
 

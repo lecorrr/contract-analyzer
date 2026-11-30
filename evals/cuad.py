@@ -5,6 +5,7 @@ passages a lawyer would review. Thirteen of them line up with the fields this se
 extracts; the mapping is CATEGORIES below.
 """
 
+import hashlib
 import json
 import zipfile
 from dataclasses import dataclass
@@ -27,6 +28,12 @@ CATEGORIES: dict[str, str] = {
     "liability_cap": "Cap On Liability",
 }
 DEFAULT_MANIFEST = Path(__file__).with_name("cuad_manifest.json")
+TEST_FILE = "test.json"
+# Every contract, one question per category; train_separate_questions.json splits
+# answers into separate questions, so the train split is taken from here instead.
+ALL_FILE = "CUADv1.json"
+DEV_SIZE = 50
+_DEV_SEED = "2026"
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,14 +64,44 @@ def load_cases(
     return [_case(documents[title]) for title in titles[:limit]]
 
 
+def load_dev_cases(data: Path, size: int = DEV_SIZE, limit: int | None = None) -> list[Case]:
+    """A fixed sample of contracts outside the test split, for tuning prompts.
+
+    The set is the first `size` contracts of CUADv1.json that are not in test.json, ordered
+    by the SHA-256 of a fixed seed and the title, so it never changes and never overlaps
+    the test set.
+    """
+    with zipfile.ZipFile(data) as archive:
+        names = archive.namelist()
+        if ALL_FILE not in names:
+            raise ValueError(f"{data}: no {ALL_FILE} to draw a development set from: {names}")
+        test_titles = {document["title"] for document in _documents(archive.read(TEST_FILE))}
+        documents = _documents(archive.read(ALL_FILE))
+    missing = test_titles - {document["title"] for document in documents}
+    if missing:
+        raise ValueError(
+            f"{data}: {len(missing)} test contract(s) are not in {ALL_FILE}, e.g. "
+            f"{sorted(missing)[0]!r}, so the sets could overlap"
+        )
+    candidates = sorted(
+        (document for document in documents if document["title"] not in test_titles),
+        key=lambda document: hashlib.sha256(f"{_DEV_SEED}:{document['title']}".encode()).digest(),
+    )
+    return [_case(document) for document in candidates[:size][:limit]]
+
+
 def _read_split(data: Path) -> list[dict[str, Any]]:
     if data.suffix == ".zip":
         with zipfile.ZipFile(data) as archive:
-            raw = archive.read("test.json")
+            raw = archive.read(TEST_FILE)
     else:
         raw = data.read_bytes()
-    split: list[dict[str, Any]] = json.loads(raw)["data"]
-    return split
+    return _documents(raw)
+
+
+def _documents(raw: bytes) -> list[dict[str, Any]]:
+    documents: list[dict[str, Any]] = json.loads(raw)["data"]
+    return documents
 
 
 def _case(document: dict[str, Any]) -> Case:

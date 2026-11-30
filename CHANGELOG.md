@@ -9,6 +9,8 @@ follow [Semantic Versioning](https://semver.org/).
 
 - Results of five evaluation runs with `gpt-5.4-mini` in `evals/results/`, summarized in
   both READMEs with what the failures show.
+- A development set of 50 CUAD contracts outside the test split, for tuning prompts
+  (`make eval SET=dev`); result files and reports name the set they come from.
 
 ### Changed
 
