@@ -6,6 +6,10 @@ from typing import Literal, Self
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# arq cancels a contract job at this limit without letting it record a failure, so a job's
+# own deadline must end first, leaving time to write the failure.
+JOB_TIMEOUT_S = 900
+
 
 class ChatProvider(StrEnum):
     OPENAI = "openai"
@@ -114,6 +118,7 @@ class Settings(DatabaseSettings, ProviderSettings):
 
     worker_max_jobs: int = Field(4, ge=1, le=64)
     worker_metrics_port: int = Field(9101, ge=0, le=65535)
+    worker_job_deadline_s: float = Field(840, gt=0, le=JOB_TIMEOUT_S - 30)
 
     @field_validator("webhook_secret_key")
     @classmethod

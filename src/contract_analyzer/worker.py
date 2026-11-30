@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 import uuid
@@ -18,7 +19,7 @@ from contract_analyzer.core.errors import ContractAnalyzerError, ProviderError
 from contract_analyzer.metrics import JOB_SECONDS
 from contract_analyzer.services.jobs import DELIVER_WEBHOOK, EXTRACT_CONTRACT, PROCESS_CONTRACT
 from contract_analyzer.services.processing import ContractProcessor
-from contract_analyzer.settings import Settings
+from contract_analyzer.settings import JOB_TIMEOUT_S, Settings
 
 logger = logging.getLogger(__name__)
 
@@ -78,14 +79,31 @@ async def _contract_job(
 ) -> None:
     """Run a contract job; transient provider errors retry with backoff, others fail the run."""
     processor: ContractProcessor = ctx["container"].processor
+    limit_s: float = ctx["container"].settings.worker_job_deadline_s
     tenant_id, contract_id, extraction_id = (uuid.UUID(value) for value in raw_ids)
     ids = (tenant_id, contract_id, extraction_id)
     log_fields = {"job": job, "tenant_id": raw_ids[0], "contract_id": raw_ids[1]}
     started = time.perf_counter()
     outcome = "error"
+    deadline = asyncio.timeout(limit_s)
     try:
-        await run(*ids)
+        if ctx["job_try"] > _MAX_TRIES:
+            # Every earlier try was cut short before it could record an outcome, by a crash or
+            # a restart; this one only records the failure.
+            outcome = "failed"
+            await processor.fail(*ids, f"the job stopped {_MAX_TRIES} times before finishing")
+            return
+        async with deadline:
+            await run(*ids)
         outcome = "ok"
+    except TimeoutError:
+        outcome = "failed"
+        if deadline.expired():
+            reason = f"the job did not finish within {limit_s:g} s"
+        else:
+            logger.exception("%s crashed", job, extra=log_fields)
+            reason = "internal error"
+        await processor.fail(*ids, reason)
     except ProviderError as e:
         if e.transient and ctx["job_try"] < _MAX_TRIES:
             outcome = "retry"
@@ -105,8 +123,20 @@ async def _contract_job(
 
 class WorkerSettings:
     functions: Sequence[WorkerCoroutine | Function] = (
-        func(process_contract, name=PROCESS_CONTRACT, max_tries=_MAX_TRIES, timeout=900),
-        func(extract_contract, name=EXTRACT_CONTRACT, max_tries=_MAX_TRIES, timeout=900),
+        # One try more than the retries, so a job cut short on every try still gets to
+        # record its failure instead of arq dropping it.
+        func(
+            process_contract,
+            name=PROCESS_CONTRACT,
+            max_tries=_MAX_TRIES + 1,
+            timeout=JOB_TIMEOUT_S,
+        ),
+        func(
+            extract_contract,
+            name=EXTRACT_CONTRACT,
+            max_tries=_MAX_TRIES + 1,
+            timeout=JOB_TIMEOUT_S,
+        ),
         func(deliver_webhook, name=DELIVER_WEBHOOK, max_tries=1, timeout=60),
     )
     cron_jobs: Sequence[CronJob] | None = (

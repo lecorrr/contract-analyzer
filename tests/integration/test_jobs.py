@@ -1,10 +1,14 @@
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 
+import pytest
+from arq.constants import retry_key_prefix
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from contract_analyzer.core.errors import ProviderError
+from contract_analyzer.services.jobs import PROCESS_CONTRACT
 from tests.factories import terms_payload
 from tests.integration.conftest import Harness, Tenant
 from tests.integration.test_contracts_api import upload
@@ -89,6 +93,53 @@ async def test_the_dispatcher_ignores_deliveries_that_are_not_due(harness: Harne
 
     assert await harness.container.webhook_sender.dispatch_due() == 0
     assert len(harness.receiver.requests) == 1
+
+
+@pytest.mark.parametrize("settings_overrides", [{"worker_job_deadline_s": 0.5}])
+async def test_a_job_past_its_deadline_fails_and_can_be_run_again(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant = await harness.tenant()
+
+    async def hangs(**_request: object) -> None:
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(harness.chat, "generate_structured", hangs)
+    created = await harness.client.post("/v1/contracts", files=upload(), headers=tenant.headers)
+    await harness.run_jobs()
+
+    location = created.headers["location"]
+    detail = (await harness.client.get(location, headers=tenant.headers)).json()
+    assert (detail["status"], detail["error"]) == ("failed", "the job did not finish within 0.5 s")
+
+    monkeypatch.undo()
+    harness.chat.structured.append(terms_payload())
+    again = await harness.client.post(f"{location}/extractions", json={}, headers=tenant.headers)
+    await harness.run_jobs()
+
+    assert again.status_code == 202
+    detail = (await harness.client.get(location, headers=tenant.headers)).json()
+    assert detail["status"] == "ready"
+
+
+async def test_a_job_cut_short_on_every_try_is_recorded_as_failed(harness: Harness) -> None:
+    tenant = await harness.tenant()
+    created = await harness.client.post("/v1/contracts", files=upload(), headers=tenant.headers)
+    location = created.headers["location"]
+    (extraction,) = (await harness.client.get(location, headers=tenant.headers)).json()[
+        "extractions"
+    ]
+    # arq counts a try when it starts one; four that never finished, as after crashes.
+    await harness.container.redis.set(f"{retry_key_prefix}{PROCESS_CONTRACT}:{extraction['id']}", 4)
+
+    await harness.run_jobs()
+
+    detail = (await harness.client.get(location, headers=tenant.headers)).json()
+    assert (detail["status"], detail["error"]) == (
+        "failed",
+        "the job stopped 4 times before finishing",
+    )
+    assert harness.chat.calls == []
 
 
 async def _make_deferred_jobs_due(harness: Harness) -> None:

@@ -141,6 +141,7 @@ Settings come from environment variables or `.env`, and are validated at startup
 | `WEBHOOK_SECRET_KEY` | 32 bytes, base64; encrypts webhook signing secrets at rest. |
 | `EXTRACTION_MAX_INPUT_TOKENS` | Contracts above this are sent as excerpts (default 24000). |
 | `RATE_LIMIT_PER_MINUTE`, `QUESTION_RATE_LIMIT_PER_MINUTE` | Per API key. |
+| `WORKER_JOB_DEADLINE_S` | A contract job that runs longer is stopped and its run marked failed, so it can be run again (default 840, at most 870, under the worker's 900 s limit). |
 
 ## Development
 
