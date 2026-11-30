@@ -49,10 +49,13 @@ Dependencies point down this list; `make check` enforces it with import-linter.
 Transient provider errors (rate limits, timeouts, 5xx) make the job retry with backoff;
 anything else fails the extraction and sends `extraction.failed`. So does a job that runs
 past `WORKER_JOB_DEADLINE_S` or was cut short on every try, so no contract is left
-processing. A contract that was already processed keeps its previous terms. The tokens of
-every reply are recorded as it arrives, in a transaction of their own, including a reply
-that comes back unusable: the provider charges for it, so it counts toward the cost and the
-budget even when the run fails.
+processing. A quota that is used up is not transient, even when it comes as a 429:
+OpenAI's `insufficient_quota`, or a Gemini 429 whose RetryInfo asks for a wait of more than
+five minutes, as at the free tier's daily limit, fails the run at once. A contract that was
+already processed keeps its previous terms. The tokens of every reply are recorded as it
+arrives, in a transaction of their own, including a reply that comes back unusable: the
+provider charges for it, so it counts toward the cost and the budget even when the run
+fails.
 
 ## Questions
 

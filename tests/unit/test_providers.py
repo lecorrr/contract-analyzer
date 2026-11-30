@@ -584,19 +584,30 @@ class TestGemini:
             )
         assert raised.value.usage == Usage(70, 20, 20)
 
-    async def test_rate_limit_is_transient(self) -> None:
-        recorder = Recorder(
-            lambda _: reply(
-                429,
-                {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}},
-            )
-        )
+    @pytest.mark.parametrize(
+        ("retry_delay", "transient"),
+        [(None, True), ("13s", True), ("30838.849619592s", False)],
+    )
+    async def test_a_quota_used_up_for_hours_is_not_worth_retrying(
+        self, retry_delay: str | None, transient: bool
+    ) -> None:
+        # The free tier's daily limit is a 429 like a rate limit, but asks for a wait of hours.
+        error: dict[str, Any] = {
+            "code": 429,
+            "message": "You exceeded your current quota",
+            "status": "RESOURCE_EXHAUSTED",
+        }
+        if retry_delay is not None:
+            error["details"] = [
+                {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": retry_delay}
+            ]
+        recorder = Recorder(lambda _: reply(429, {"error": error}))
 
-        with pytest.raises(ProviderError) as raised:
+        with pytest.raises(ProviderError, match="exceeded your current quota") as raised:
             await gemini_model(recorder).generate_structured(
                 system="s", messages=[Message.user("t")], schema=Verdict, max_output_tokens=10
             )
-        assert raised.value.transient
+        assert raised.value.transient is transient
 
     async def test_stream_keeps_the_thought_signature_and_sends_it_back(self) -> None:
         recorder = Recorder(

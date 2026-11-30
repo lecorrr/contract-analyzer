@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import AsyncIterator, Sequence
 
 import httpx
@@ -23,6 +24,10 @@ from contract_analyzer.llm.types import (
 )
 
 _TRANSIENT_STATUS = frozenset({408, 429})
+# A 429 says in its RetryInfo how long to wait. Longer than a few minutes means a quota is used
+# up, such as the free tier's daily limit, and the worker's retries cannot outwait it.
+_LONGEST_RETRY_WAIT_S = 300
+_DURATION = re.compile(r"(\d+(?:\.\d+)?)s")
 # The SDK sends through httpx2 by default, or through httpx when given an httpx client.
 TRANSPORT_ERRORS = (httpx.TransportError, httpx2.TransportError)
 # Gemini does not always id its function calls; ours carry this prefix and are not sent back.
@@ -204,4 +209,17 @@ def _provider_error(
     if isinstance(error, TRANSPORT_ERRORS):
         return ProviderError(f"gemini: {error!r}", transient=True)
     transient = error.code in _TRANSIENT_STATUS or error.code >= 500
+    if _retry_delay_s(error) > _LONGEST_RETRY_WAIT_S:
+        transient = False
     return ProviderError(f"gemini: HTTP {error.code}: {error.message}", transient=transient)
+
+
+def _retry_delay_s(error: genai_errors.APIError) -> float:
+    """The wait the error's google.rpc.RetryInfo asks for, or 0 if it gives none."""
+    body = error.details.get("error", {}) if isinstance(error.details, dict) else {}
+    for detail in body.get("details") or []:
+        if isinstance(detail, dict) and str(detail.get("@type", "")).endswith(".RetryInfo"):
+            match = _DURATION.fullmatch(str(detail.get("retryDelay", "")))
+            if match:
+                return float(match.group(1))
+    return 0.0
