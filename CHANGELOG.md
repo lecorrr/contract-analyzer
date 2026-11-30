@@ -3,7 +3,25 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.4] - 2026-12-01
+
+### Fixed
+
+- Gemini answers a used-up quota, such as the free tier's daily limit, with a 429 like a
+  passing rate limit, so a run was retried for minutes on a call Google had refused for
+  hours. A 429 that asks for a wait of more than five minutes now fails the run at once,
+  with Google's message.
+- The embedding adapters had their own copy of the error mapping, which retried every 429:
+  a used-up OpenAI or Gemini quota was retried there for minutes. Chat and embeddings now
+  share one mapping, in `provider_errors`, so a used-up quota fails at once on both, and
+  embeddings also retry a 408 or an OpenAI 409, as chat does.
+
 ## [0.2.3] - 2026-12-01
+
+### Changed
+
+- `GET /v1/usage` counts each model reply of an extraction as one request, as it already
+  did for each turn of a question; a whole run used to count as one.
 
 ### Fixed
 

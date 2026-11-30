@@ -1,6 +1,6 @@
 [project]
 name = "contract-analyzer"
-version = "0.2.3"
+version = "0.2.4"
 description = "Extracts key terms from contracts with OpenAI, Anthropic or Gemini, checks every answer against the source text and answers questions with streamed, cited responses."
 readme = "README.md"
 license = "MIT"
