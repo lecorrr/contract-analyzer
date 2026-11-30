@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/).
   Both READMEs summarize them with what the failures show.
 - A development set of 50 CUAD contracts outside the test split, for tuning prompts
   (`make eval SET=dev`); result files and reports name the set they come from.
+- `WORKER_JOB_DEADLINE_S` (default 840 s): a contract job that runs longer is stopped and
+  recorded as failed.
 
 ### Changed
 
@@ -39,6 +41,14 @@ follow [Semantic Versioning](https://semver.org/).
 - `make` targets ignore a global `PYTHONPATH`, such as the one a sourced ROS 2 setup sets.
 - A date written with a two-digit year, such as "11/4/10", is no longer rejected for not
   containing its year.
+- Request bodies are capped as they arrive, before the API key is checked: 1 MiB, and the
+  upload limit on the upload route. FastAPI read a whole body before authentication, and
+  spooled an upload to disk without a limit.
+- A contract job that overruns or is cut short on every try is recorded as failed, so the
+  contract can be extracted again; it used to stay processing for good.
+- A damaged DOCX or PDF is refused as unreadable with a 400 instead of failing with a 500.
+- A section heading alone is no longer accepted as the evidence for a clause.
+- Deleting a contract again removes the search vectors that a failed first delete left.
 
 ## [0.1.0] - 2026-11-28
 

@@ -17,8 +17,10 @@ Dependencies point down this list; `make check` enforces it with import-linter.
 
 ## Flow of a contract
 
-1. **Upload** (API). The file type is read from its magic bytes, PDF and DOCX are parsed
-   with size and zip-bomb limits, and the text is normalised. The SHA-256 of the file is
+1. **Upload** (API). The request body is capped as it arrives, before the API key is
+   checked. The file type is read from its magic bytes, PDF and DOCX are parsed with size
+   and zip-bomb limits, a damaged file is refused as unreadable, and the text is
+   normalised. The SHA-256 of the file is
    unique per tenant, so a repeated upload returns the first contract. The contract and a
    queued extraction are committed, then `process_contract` is enqueued.
 2. **Index** (worker). The text is split along its headings into chunks of about 1500
@@ -35,7 +37,8 @@ Dependencies point down this list; `make check` enforces it with import-linter.
    digits so that it cannot match by chance; a date needs 8, because it often stands alone
    on a line ("May 1, 2000"). The value must agree with its quote (a date's year appears in
    it, a place is named in it, a notice period is one it states, a party's name is in it
-   apart from a legal form such as "Inc." that the quote leaves out). A field that fails is
+   apart from a legal form such as "Inc." that the quote leaves out), and a clause is not
+   proved by its section heading alone. A field that fails is
    sent back once with the reason; if it fails again it is stored as `unverified`, never as
    found.
 5. **Save and notify**. Terms are stored with the character offsets of their evidence, in
@@ -43,8 +46,9 @@ Dependencies point down this list; `make check` enforces it with import-linter.
    cron job every 30 seconds retries what is due (30 s, 2 min, 10 min, 1 h, 6 h).
 
 Transient provider errors (rate limits, timeouts, 5xx) make the job retry with backoff;
-anything else fails the extraction and sends `extraction.failed`. A contract that was
-already processed keeps its previous terms.
+anything else fails the extraction and sends `extraction.failed`. So does a job that runs
+past `WORKER_JOB_DEADLINE_S` or was cut short on every try, so no contract is left
+processing. A contract that was already processed keeps its previous terms.
 
 ## Questions
 
@@ -104,7 +108,7 @@ into our code.
 | Instructions hidden in a contract (prompt injection) | Tools are read-only and scoped to the caller's tenant; extraction output must match the schema and be grounded; citations are checked against the sources given. |
 | Webhook URL used to reach internal hosts (SSRF) | https only, public hosts only, and the resolved address is checked again before each delivery. |
 | Forged webhooks | HMAC-SHA256 signatures with a timestamp; secrets encrypted with AES-256-GCM, bound to their endpoint id. |
-| Hostile files | Size limit, type from content, decompressed-size limit for DOCX. |
+| Hostile files | Body cap before authentication, size limit, type from content, decompressed-size limit for DOCX; a damaged file is a 400, not a 500. |
 | Cost abuse | Per-key rate limits (GCRA in Redis), a monthly budget checked before model work, token limits on every call. |
 | Secrets in logs | Logs carry ids and counts, never contract text, prompts or keys. |
 
