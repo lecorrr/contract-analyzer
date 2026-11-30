@@ -3,6 +3,17 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-11-30
+
+### Fixed
+
+- An agreement or effective date was accepted when its quote contained the right year, so
+  the model could fill in a day and month that the contract leaves blank, as in "this
+  ______ day of ______________, 2015". The quote must now state the whole date. On the
+  stored replies of every evaluation run this withholds 38 dates from 7 contracts, each a
+  blank day, and no date that a contract states. An expiration date may still follow from
+  a start date and a term.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added

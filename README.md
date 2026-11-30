@@ -219,9 +219,11 @@ The same v4 prompt with Anthropic's `claude-haiku-5-5`, also run twice on the te
 
 Haiku reports less and misses a little more, at half to a third of the cost and three times
 the time. Some of its misses are dates it left out where the contract gives none or two.
-The prompt was tuned with gpt-5.4-mini. Gemini is supported and its adapter is tested
-against mocked API responses, but it was not measured: on 30 November 2026 its free tier
-answered with 503 (high demand) or timed out.
+The comparison also showed that grounding let through a date whose day the contract leaves
+blank, as it checked only the year; 0.2.1 checks the whole date. The prompt was tuned with
+gpt-5.4-mini. Gemini is supported and its adapter is tested against mocked API responses,
+but it was not measured: on 30 November 2026 its free tier answered with 503 (high demand)
+or timed out.
 
 Retrieval puts a labelled passage in the top 8 chunks for 181 of 201 labelled fields.
 [evals/README.md](evals/README.md) explains the graders and has every field with its

@@ -103,8 +103,20 @@ Reading the v4 failures found a gap as well: a numbered section heading, such as
 Termination Upon Certain Changes of Control", was accepted as the evidence for a clause.
 Grounding refuses it since `7387c6c`. On the stored replies of every run, that changes the
 six clause findings, out of 978, that rested on a heading and nothing else; in run 7 they
-are one correct change-of-control find and one wrong one. The tables below show the runs as
-they were recorded, before this rule.
+are one correct change-of-control find and one wrong one.
+
+Comparing the two providers found one more: grounding checked only that a date's quote
+contains its year, so a day the contract leaves blank passed with a made-up one. Soupman's
+"this ______ day of ______________, 2015" became 1 January 2015 in run 6 and 14 August 2015
+in run 7. Since `75459ed` an agreement or effective date must be written in full in its
+quote. On the stored replies of every run, with no model call, that withholds 38 dates
+across the runs, from 7 contracts, and each one is a day left blank, such as "August __,
+2019"; no date that a contract states is refused. The lawyers marked these blanks as the
+date, so the grader counted any date there as found, and it counts each refusal as a miss:
+one more in runs 2, 4, 6 and 7, and 8 or 9 more in each development run. The service would
+send each refusal back once with its reason; these numbers do not include that retry.
+
+The tables below show the runs as they were recorded, before these two rules.
 
 ### Tuning the prompt on the development set
 
@@ -212,8 +224,9 @@ always goes to the model with its first 4000 characters, where dates are usually
   grader counts both as found. West Pharmaceutical's parties signed on different days, and
   gpt-5.4-mini gave the date the lawyers did not mark. Thrivent's is a real miss, which
   gpt-5.4-mini also made in one run.
-- **Grounding let the invented dates through.** It checks that a date's quote contains the
-  year, not the day and month, so a made-up day in the right year passes.
+- **Grounding let the invented dates through.** It checked that a date's quote contained
+  the year, not the day and month, so a made-up day in the right year passed. It now
+  withholds both ([grounding bugs](#grounding-bugs-the-runs-found)).
 - **Cost and time.** Haiku's quotes are shorter, about 125 characters on average against
   200, yet it bills about four times the output tokens: 84 thousand per run against
   20 thousand. Its median contract takes 11.5 to 11.9 s against 3.6 to 3.7 s, and a run
@@ -250,8 +263,8 @@ always goes to the model with its first 4000 characters, where dates are usually
   other party's (West Pharmaceutical) or the date the schedule says it is made as of
   (Cardlytics). Effective dates are reported where a contract is only "dated as of" a date
   and the lawyers marked none, and missed where the contract defines the date by an event
-  and states it elsewhere; the model then leaves it out, or quotes the definition, which has
-  no year in it, so grounding withholds the value.
+  and states it elsewhere; the model then leaves it out, or quotes the definition, which
+  states no date, so grounding withholds the value.
 - **Quotes across a page break.** EDGAR texts carry page footers in the middle of
   sentences, and a quote copied across one is not contiguous in the text. v4 asks for the
   part on one side of the break, but that has not settled it: Teardrop Golf's anti-assignment
@@ -271,8 +284,10 @@ always goes to the model with its first 4000 characters, where dates are usually
   on liability. Read the failures before trusting a precision figure.
 - Runs of the same prompt differ by 3 to 6% of field outcomes, which is why the tables give
   ranges and why prompt versions were compared contract by contract, not by totals.
-- Grounding checks a date's year, not its day and month, and the grader cannot check a date
-  the lawyers did not state, so an invented day inside the right year is counted as found.
+- Grounding checks that a quote states its date, not that it is the date the field asks
+  for: runs 3 and 5 gave Soupman's filing date, quoted from an EDGAR page footer. The grader
+  cannot check a date the lawyers did not write in full, so it counts any date given there
+  as found and a withheld one as a miss.
 - The prompt was tuned on the development set only, and the test set was run with v4 once
   it was fixed. The grounding fixes in `17463a2` came from reading failures on the test
   contracts; they are general rules with their own unit tests, but a fresh sample from the
