@@ -1,4 +1,5 @@
 import json
+from collections.abc import AsyncIterator
 from decimal import Decimal
 from typing import Any
 
@@ -203,6 +204,49 @@ async def test_uploads_over_the_size_limit_are_refused(harness: Harness) -> None
 
     assert response.status_code == 413
     assert response.json()["code"] == "too_large"
+
+
+@pytest.mark.parametrize("settings_overrides", [{"max_upload_mb": 1}])
+async def test_an_oversized_upload_is_cut_off_before_the_api_key_is_checked(
+    harness: Harness,
+) -> None:
+    boundary = "contract-analyzer-test"
+    sent = 0
+
+    async def streamed_body() -> AsyncIterator[bytes]:
+        nonlocal sent
+        yield (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
+            'filename="big.txt"\r\nContent-Type: text/plain\r\n\r\n'
+        ).encode()
+        for _ in range(32):
+            sent += 256 * 1024
+            yield b"x" * (256 * 1024)
+        yield f"\r\n--{boundary}--\r\n".encode()
+
+    response = await harness.client.post(
+        "/v1/contracts",
+        content=streamed_body(),
+        headers={"content-type": f"multipart/form-data; boundary={boundary}"},
+    )
+
+    assert response.status_code == 413
+    assert response.json()["code"] == "too_large"
+    assert sent <= 2 * 1024 * 1024
+
+
+async def test_a_json_body_over_a_megabyte_is_refused_before_the_api_key_is_checked(
+    harness: Harness,
+) -> None:
+    body = b'{"question": "' + b"x" * (2 * 1024 * 1024) + b'"}'
+
+    response = await harness.client.post(
+        "/v1/questions", content=body, headers={"content-type": "application/json"}
+    )
+
+    # A declared length over the limit is answered by Starlette's limiter itself, in plain
+    # text, before routing reaches the authentication dependency.
+    assert response.status_code == 413
 
 
 async def test_corrections_are_validated_against_the_field_type(harness: Harness) -> None:

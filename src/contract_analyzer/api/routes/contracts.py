@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request, Response, UploadFile, status
+from fastapi import APIRouter, Query, Response, UploadFile, status
 
 from contract_analyzer.api.dependencies import ContainerDep, ReadContracts, WriteContracts
 from contract_analyzer.api.problems import ApiError
@@ -17,30 +17,28 @@ from contract_analyzer.api.schemas import (
 )
 from contract_analyzer.core.enums import ContractStatus
 
+# The upload route takes bodies up to the upload limit; app.py sets it on this router only.
+uploads = APIRouter(prefix="/contracts", tags=["contracts"])
 router = APIRouter(prefix="/contracts", tags=["contracts"])
 
+# Room for the multipart boundaries and part headers around the file.
+MULTIPART_OVERHEAD = 64 * 1024
 _READ_CHUNK = 1024 * 1024
-_MULTIPART_OVERHEAD = 64 * 1024
 
 
-@router.post(
+@uploads.post(
     "",
     status_code=status.HTTP_201_CREATED,
     responses={200: {"model": ContractOut, "description": "The same file was uploaded before."}},
 )
 async def upload_contract(
     file: UploadFile,
-    request: Request,
     response: Response,
     container: ContainerDep,
     principal: WriteContracts,
 ) -> ContractOut:
     """Upload a PDF, DOCX or UTF-8 text contract; terms are extracted in the background."""
-    max_bytes = container.settings.max_upload_bytes
-    declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > max_bytes + _MULTIPART_OVERHEAD:
-        raise _too_large(max_bytes)
-    data = await _read_limited(file, max_bytes)
+    data = await _read_limited(file, container.settings.max_upload_bytes)
     upload = await container.contracts.upload(
         principal.tenant_id, data, file.filename or "contract"
     )

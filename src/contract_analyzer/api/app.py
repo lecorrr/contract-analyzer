@@ -18,13 +18,17 @@ the contract text, and answers questions with cited sources.
 
 Authenticate with `Authorization: Bearer <API key>`. Errors are RFC 9457 problem details."""
 
+# FastAPI reads a request body before it runs the authentication dependency, so every
+# route caps what it will receive; uploads get their own limit.
+_MAX_BODY_BYTES = 1024 * 1024
+
 
 def create_app(settings: Settings | None = None, overrides: Overrides | None = None) -> FastAPI:
     """Build the API. Settings are read when the app starts, not when this module is imported."""
+    resolved = settings or Settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        resolved = settings or Settings()
         async with build_container(resolved, overrides) as container:
             app.state.container = container
             logger.info(
@@ -41,10 +45,16 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
         description=DESCRIPTION,
         lifespan=lifespan,
         redoc_url=None,
+        max_body_size=_MAX_BODY_BYTES,
     )
     app.add_middleware(RequestContextMiddleware)
     register_problem_handlers(app)
     app.include_router(health.router)
+    app.include_router(
+        contracts.uploads,
+        prefix="/v1",
+        max_body_size=resolved.max_upload_bytes + contracts.MULTIPART_OVERHEAD,
+    )
     for module in (contracts, search, questions, webhooks, usage):
         app.include_router(module.router, prefix="/v1")
     return app
