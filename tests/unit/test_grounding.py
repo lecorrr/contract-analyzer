@@ -1,3 +1,5 @@
+import re
+
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
@@ -69,3 +71,22 @@ def test_any_substring_with_enough_letters_is_found(document: str, data: st.Data
 
     assert span is not None
     assert normalize(document[span.start : span.end]) == normalize(quote)
+
+
+@given(document=contract_like_text, data=st.data())
+def test_a_passage_retyped_with_other_spacing_punctuation_and_case_is_found(
+    document: str, data: st.DataObject
+) -> None:
+    start = data.draw(st.integers(0, len(document) - 30))
+    end = data.draw(st.integers(start + 30, len(document)))
+    passage = document[start:end]
+    assume(len(normalize(passage)) >= 12)
+    retyped = " ".join(re.sub(r"\W+", " ", passage).split()).upper()
+
+    span = locate_quote(NormalizedText(document), retyped)
+
+    assert span is not None
+    evidence = document[span.start : span.end]
+    assert normalize(evidence) == normalize(passage)
+    assert evidence[0].isalnum()
+    assert evidence[-1].isalnum()
