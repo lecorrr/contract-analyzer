@@ -14,6 +14,8 @@ follow [Semantic Versioning](https://semver.org/).
   (`make eval SET=dev`); result files and reports name the set they come from.
 - `WORKER_JOB_DEADLINE_S` (default 840 s): a contract job that runs longer is stopped and
   recorded as failed.
+- `make eval PROVIDER=anthropic` (or `gemini`) evaluates another provider's model, and
+  `CONCURRENCY=1` sends one contract at a time, for a key with a low rate limit.
 
 ### Changed
 

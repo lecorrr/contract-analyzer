@@ -21,6 +21,7 @@ CUAD_SHA256 := f8161d18bea4e9c05e78fa6dda61c19c846fb8087ea969c172753bc2f45b999a
 CUAD_ZIP := evals/data/cuad_data.zip
 SET ?= test
 PROVIDER ?=
+CONCURRENCY ?=
 
 help:
 	@echo "install        install dependencies from uv.lock"
@@ -35,7 +36,8 @@ help:
 	@echo "services-down  stop them (data volumes are kept)"
 	@echo "eval-data      download and verify the CUAD dataset for evals/"
 	@echo "eval           run the extraction on CUAD's test set (SET=dev: the development set;"
-	@echo "               PROVIDER=anthropic or gemini: that provider instead of LLM_PROVIDER)"
+	@echo "               PROVIDER=anthropic or gemini: that provider instead of LLM_PROVIDER;"
+	@echo "               CONCURRENCY=1: one contract at a time, for a low rate limit)"
 
 install:
 	uv sync --locked
@@ -84,7 +86,7 @@ services-down:
 eval-data: $(CUAD_ZIP)
 
 eval: $(CUAD_ZIP)
-	uv run python -m evals.run extraction --set $(SET)$(if $(PROVIDER), --provider $(PROVIDER))
+	uv run python -m evals.run extraction --set $(SET)$(if $(PROVIDER), --provider $(PROVIDER))$(if $(CONCURRENCY), --concurrency $(CONCURRENCY))
 
 $(CUAD_ZIP):
 	mkdir -p $(@D)

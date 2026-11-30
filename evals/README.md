@@ -23,6 +23,7 @@ Keys and models come from the same variables as the service (`.env` works).
 make eval SET=dev                                             # tune on the development set
 make eval                                                     # then confirm on the test set
 make eval PROVIDER=anthropic                                  # another provider's model
+make eval PROVIDER=gemini CONCURRENCY=1                       # one contract at a time, for a free-tier key
 uv run python -m evals.run retrieval                          # one row per labelled field
 uv run python -m evals.report evals/results/*.jsonl           # tables from saved runs
 ```
