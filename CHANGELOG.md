@@ -14,6 +14,14 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Extraction prompt `extraction-v2`. Five field definitions say what does not count where
+  the evaluation found over-reporting: an extension both parties must agree to as
+  auto-renewal, a notice to extend as notice to stop a renewal, termination by mutual
+  agreement or for a breach, a clause that only binds successors and assigns, and
+  assignment to a merger successor as change of control. The agreement date is the date the
+  contract is made as of. Quotes come from the clause that states the term, not a heading
+  or recital, and stop at a page break; a date defined by an event is quoted where the
+  contract states it.
 - Evaluation results keep every model reply, with the quotes grounding rejected and why,
   and each grade's value and quote next to the lawyers' text.
 

@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from contract_analyzer.core.errors import ProviderError, ProviderOutputError
+from contract_analyzer.core.prompts import EXTRACTION_PROMPT_VERSION
 from contract_analyzer.core.terms import QuotedNumber, QuotedText, ground_terms
 from contract_analyzer.embeddings.hashing import HashingEmbedder
 from contract_analyzer.embeddings.types import Embeddings, EmbeddingTask
@@ -38,6 +39,7 @@ LONG_CONTRACT = CONTRACT_TEXT + "".join(
     for n in range(6, 160)
 )
 LIMITS = ExtractionLimits(max_input_tokens=2_000, max_output_tokens=1_000)
+SCRIPTED_RUN = f"scripted / scripted-1 / {EXTRACTION_PROMPT_VERSION}"
 
 
 class BilledEmbedder(HashingEmbedder):
@@ -325,7 +327,7 @@ async def test_extraction_run_grades_short_contracts_whole_and_long_ones_from_ex
     assert rows[0]["embedding_tokens"] == 0
     assert rows[1]["embedding_tokens"] > 0
     for row in rows:
-        assert row["prompt_version"] == "extraction-v1"
+        assert row["prompt_version"] == EXTRACTION_PROMPT_VERSION
         assert row["cost_usd"] is None
         assert (row["parties_matched"], row["parties_extracted"]) == (2, 2)
         assert len(row["grades"]) == 12
@@ -397,7 +399,7 @@ async def test_report_summarises_extraction_errors_and_retrieval(tmp_path: Path)
 
     summary = report.summarize(rows)
 
-    assert "### Extraction, test set: scripted / scripted-1 / extraction-v1" in summary
+    assert f"### Extraction, test set: {SCRIPTED_RUN}" in summary
     assert "| agreement_date " in summary
     assert "1.00 (1/1)" in summary
     assert "### Retrieval, test set: hashing" in summary
@@ -418,8 +420,8 @@ async def test_the_report_keeps_the_development_and_test_sets_apart() -> None:
 
     summary = report.summarize([rows[0], rows[1] | {"set": "dev"}])
 
-    assert "### Extraction, test set: scripted / scripted-1 / extraction-v1" in summary
-    assert "### Extraction, dev set: scripted / scripted-1 / extraction-v1" in summary
+    assert f"### Extraction, test set: {SCRIPTED_RUN}" in summary
+    assert f"### Extraction, dev set: {SCRIPTED_RUN}" in summary
 
 
 @pytest.mark.parametrize(

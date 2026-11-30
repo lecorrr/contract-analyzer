@@ -41,7 +41,9 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
     FieldSpec(
         "agreement_date",
         FieldKind.DATE,
-        "The date of the contract: the date it was made or signed.",
+        "The date of the contract: the date it is made, entered into or dated as of, usually "
+        "stated at its start. Use a signing date only if the contract states no such date, and "
+        "never the date of another agreement it amends or refers to.",
         "this agreement is made and entered into as of dated",
     ),
     FieldSpec(
@@ -67,35 +69,39 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
     FieldSpec(
         "auto_renewal",
         FieldKind.CLAUSE,
-        "The contract renews or extends after its initial term, automatically or at one "
-        "party's option.",
+        "The contract renews or extends after its initial term by itself, or at one party's "
+        "option. An extension that needs both parties to agree is not a renewal.",
         "automatically renew successive renewal term extend",
     ),
     FieldSpec(
         "renewal_notice_days",
         FieldKind.DAYS,
-        "How many days before the end of a term a party must give notice to stop the renewal. "
+        "How many days before the end of a term a party must give notice to stop an automatic "
+        "renewal. A notice to ask for, exercise or negotiate an extension does not count. "
         "Convert weeks and months to days (one month is 30 days).",
         "written notice of non-renewal days prior to the end of the term",
     ),
     FieldSpec(
         "termination_for_convenience",
         FieldKind.CLAUSE,
-        "A party may end the contract without cause, usually by giving notice.",
+        "A party may end the contract without cause, usually by giving notice. Ending it by "
+        "mutual agreement, for a breach, or on an event such as insolvency does not count.",
         "terminate this agreement for any reason or no reason upon written notice convenience",
     ),
     FieldSpec(
         "anti_assignment",
         FieldKind.CLAUSE,
         "A party needs the other party's consent, or must notify it, to assign the contract "
-        "or its rights.",
+        "or its rights. A clause that only says the contract binds the parties' successors and "
+        "assigns does not count.",
         "may not assign or transfer this agreement without prior written consent",
     ),
     FieldSpec(
         "change_of_control",
         FieldKind.CLAUSE,
         "A change of control of a party (merger, acquisition, sale of most assets) lets the "
-        "other party terminate, or requires its consent or a notice.",
+        "other party terminate, or requires its consent or a notice. A clause that only lets a "
+        "party assign the contract to its successor in such a deal does not count.",
         "change of control merger acquisition sale of substantially all assets",
     ),
     FieldSpec(
