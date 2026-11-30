@@ -234,6 +234,8 @@ _MAX_PLACE_CHARS = 120
 _MAX_PARTY_CHARS = 200
 # A date often stands on its own line; the shortest, "May 1, 2000", has eight letters and digits.
 _MIN_DATE_QUOTE_CHARS = 8
+# A numeric date such as 11/4/10 or 9.9.97 may write its year with two digits.
+_NUMERIC_DATE = re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-](\d{4}|\d{2})\b")
 # A legal form a model may add to a name although its quote leaves it out.
 _LEGAL_FORM = re.compile(
     r"[\s,]+(?:inc|incorporated|corp|corporation|co|company|llc|l\.l\.c|ltd|limited|plc|llp"
@@ -284,7 +286,7 @@ class _Grounder:
         evidence = self.evidence(field, item.quote, min_chars=_MIN_DATE_QUOTE_CHARS)
         if evidence is None:
             return Finding(FindingStatus.UNVERIFIED)
-        if year_in_quote and str(value.year) not in evidence.text:
+        if year_in_quote and not _year_in(evidence.text, value.year):
             self.reject(field, f"the year {value.year} does not appear in the quote", item.quote)
             return Finding(FindingStatus.UNVERIFIED)
         return Finding(FindingStatus.FOUND, value, evidence)
@@ -346,6 +348,12 @@ class _Grounder:
             role = " ".join(item.role.split()) if item.role else None
             parties[key] = Party(name, role or None, evidence)
         return tuple(parties.values())
+
+
+def _year_in(quote: str, year: int) -> bool:
+    """The quote has the year in full, or its last two digits as the year of a numeric date."""
+    two_digits = f"{year % 100:02d}"
+    return str(year) in quote or two_digits in _NUMERIC_DATE.findall(quote)
 
 
 def _name_in_quote(name: str, quote: str) -> bool:

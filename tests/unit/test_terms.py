@@ -122,6 +122,24 @@ def test_bad_dates_are_refused(value: str, reason: str) -> None:
     assert reason in grounded.issues[0].reason
 
 
+@pytest.mark.parametrize(
+    ("line", "value", "found"),
+    [
+        ("Signed on 3/1/24 by both parties.", "2024-03-01", True),
+        ("Signed on 9.9.97 by both parties.", "1997-09-09", True),
+        ("Signed on 3/1/23 by both parties.", "2024-03-01", False),
+        ("Payment is due within 24 days of signing.", "2024-03-01", False),
+    ],
+)
+def test_a_numeric_date_may_give_its_year_in_two_digits(line: str, value: str, found: bool) -> None:
+    payload = terms_payload(agreement_date=QuotedText(value=value, quote=line))
+
+    grounded = ground_terms(payload, f"{CONTRACT_TEXT}\n{line}")
+
+    reasons = [issue.reason for issue in grounded.issues if issue.field == "agreement_date"]
+    assert reasons == ([] if found else [f"the year {value[:4]} does not appear in the quote"])
+
+
 @pytest.mark.parametrize("days", [-1, 3651])
 def test_notice_days_out_of_range_are_refused(days: int) -> None:
     quote = "unless either party gives written notice of non-renewal at least sixty (60) days"

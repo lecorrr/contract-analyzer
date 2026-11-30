@@ -33,6 +33,8 @@ follow [Semantic Versioning](https://semver.org/).
 - A party name with a legal form its quote leaves out, such as "Centrack International,
   Inc.", is no longer rejected.
 - `make` targets ignore a global `PYTHONPATH`, such as the one a sourced ROS 2 setup sets.
+- A date written with a two-digit year, such as "11/4/10", is no longer rejected for not
+  containing its year.
 
 ## [0.1.0] - 2026-11-28
 
