@@ -189,7 +189,22 @@ uv run python -m evals.run extraction --provider openai
 uv run python -m evals.run retrieval
 ```
 
-[evals/README.md](evals/README.md) explains the graders and their limits.
+The two latest runs with `gpt-5.4-mini`, November 2026:
+
+| measure | run 4 | run 5 |
+|---|---|---|
+| Party names the lawyers also named | 67 of 67 | 67 of 68 |
+| Governing law, correct value | 24 of 24 | 24 of 24 |
+| Agreement date, correct value | 25 of 28 | 25 of 28 |
+| Effective date, correct value | 15 of 18 | 15 of 18 |
+| Notice period, correct value | 4 of 4 | 4 of 4 |
+| Labelled clauses found | 60 of 70 | 63 of 70 |
+| Clause findings the lawyers also marked | 60 of 78 | 63 of 85 |
+
+Retrieval puts a labelled passage in the top 8 chunks for 181 of 201 labelled fields. A run
+over the 30 contracts costs $0.13 to $0.27, depending on OpenAI's prompt cache.
+[evals/README.md](evals/README.md) explains the graders and has every field with its
+interval, what the failures show, and the two grounding bugs that the first runs found.
 
 ## License
 

@@ -5,6 +5,11 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Results of five evaluation runs with `gpt-5.4-mini` in `evals/results/`, summarized in
+  both READMEs with what the failures show.
+
 ### Changed
 
 - Evaluation results keep every model reply, with the quotes grounding rejected and why,

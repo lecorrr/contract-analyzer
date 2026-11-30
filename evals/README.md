@@ -62,10 +62,90 @@ A value is graded only where the label can be read without guessing:
 `tests/unit/test_evals.py` holds the label readers to these rules, including answers that
 must be graded wrong.
 
+## Results
+
+Five extraction runs over the 30 contracts with `gpt-5.4-mini` and prompt `extraction-v1`,
+and one retrieval run with `text-embedding-3-small`, on 29 and 30 November 2026. The files
+are in `results/`; `uv run python -m evals.report evals/results/<file>` rebuilds a run's
+tables.
+
+Reading the failures of the first runs found two grounding bugs, fixed in `17463a2`. A date
+quoted on its own, such as "June 25, 2014", was refused for being too short, with the
+reason that it was not in the contract, so the retry repeated the same correct quote. A
+party name with a legal form its quote leaves out, such as "Centrack International, Inc.",
+was refused, which left that contract without parties. Runs 4 and 5 include the fix:
+
+| | runs 1, 2, 3 | runs 4, 5 |
+|---|---|---|
+| Agreement date found, of 29 labelled | 26, 28, 28 | 29, 29 |
+| Agreement date unverified | 2, 1, 1 | 0, 0 |
+| Agreement date value correct, of 28 | 23, 24, 24 | 25, 25 |
+| Contracts left without a verified party | 1, 1, 0 | 0, 0 |
+
+Runs 4 and 5, with a range where the two differ:
+
+| field | labelled | precision | recall | value correct (95% interval) | quote on lawyers' span |
+|---|---:|---|---|---|---|
+| agreement_date | 29 | 0.97-1.00 | 1.00 | 25/28 (0.73-0.96) | 0.83-0.90 |
+| effective_date | 23 | 0.81 | 0.74 | 15/18 (0.61-0.94) | 0.82 |
+| expiration_date | 21 | 0.87 | 0.62 | - | 1.00 |
+| governing_law | 24 | 0.96 | 1.00 | 24/24 (0.86-1.00) | 0.96 |
+| auto_renewal | 5 | 0.56-0.62 | 1.00 | - | 1.00 |
+| renewal_notice_days | 4 | 0.50 | 1.00 | 4/4 (0.51-1.00) | 1.00 |
+| termination_for_convenience | 8 | 0.70-0.73 | 0.88-1.00 | - | 1.00 |
+| anti_assignment | 21 | 0.87-0.95 | 0.95 | - | 0.90-0.95 |
+| change_of_control | 4 | 0.40 | 1.00 | - | 0.75-1.00 |
+| non_compete | 10 | 1.00 | 0.90 | - | 0.78 |
+| exclusivity | 9 | 0.69-0.80 | 0.89-1.00 | - | 0.56-0.75 |
+| liability_cap | 13 | 0.73-0.78 | 0.54-0.62 | - | 0.75-0.86 |
+
+In every run all 30 contracts finished without an error, 6 were long enough for the excerpt
+path, and 8 to 10 needed the one retry. In runs 4 and 5, 67 of 67 and 67 of 68 extracted
+parties are ones the lawyers also named (the extra one is a second Thrivent company they did
+not mark), and 6 and 2 of the 360 values were withheld as unverified. A run costs $0.13 to
+$0.27, under a cent per contract; the lower figure is with OpenAI's prompt cache still
+holding the contracts from a run minutes earlier. The median contract takes 3.2 to 4.3 s.
+
+Retrieval puts a labelled passage among the top 3 chunks for 162 of 201 labelled fields
+(0.81) and among the top 8 for 181 (0.90). Dates rank lowest, with 24 of 29 agreement dates
+and 16 of 23 effective dates in the top 8. That matters less than it seems: a long contract
+always goes to the model with its first 4000 characters, where dates are usually stated.
+
+### What the failures show
+
+- **Expiration date.** The 8 misses are the same contracts in all five runs, and none of
+  their term clauses states a calendar end date: the term is indefinite, is tied to an
+  event, or is redacted. The field is null by definition then; CUAD marks the term clause
+  anyway.
+- **Liability cap.** Every miss in runs 4 and 5 is a clause that excludes kinds of damages,
+  such as indirect, consequential or punitive damages, rather than one that caps an amount.
+  CUAD files those under cap on liability; this field asks for a cap.
+- **Clause precision** is the weakest area: 60 of 78 and 63 of 85 clause findings in runs 4
+  and 5 are ones the lawyers marked. Some of the rest are real clauses the labels miss;
+  others read too much into a clause, such as an extension "by mutual written agreement"
+  reported as auto-renewal, which the field definition excludes, or a right to assign the
+  contract to a merger successor reported as change of control.
+- **Dates.** The wrong agreement dates come from contracts with several dates: the date of
+  an agreement being amended, a later execution date, or one party's signing date. Effective
+  dates are missed where the contract defines the date by an event or by another agreement,
+  such as "the date when the authorized representatives of the Parties sign hereon", and
+  states it elsewhere. The model then leaves it out, or gives the right date but quotes the
+  definition, which has no year in it, so grounding withholds the value.
+- **Quotes across a page break.** EDGAR texts carry page footers in the middle of
+  sentences, and a quote copied across one is not contiguous in the text. Teardrop Golf's
+  anti-assignment clause failed this way in runs 4 and 5; the lawyers' label is split in two
+  at the same point.
+- **Grounding also catches the model.** A quote that named the wrong grantor ("TPC grants
+  to TPC the exclusive right") was refused, and an effective date of 2006 read from a text
+  that says "May 3, 200ri" was withheld for a person to check.
+
 ## Limits
 
 - 30 contracts give wide intervals; the report prints them. Fields that few contracts
   contain (change of control, notice periods) rest on a handful of cases.
 - Lawyers' labels are not exhaustive, so some "false positives" are clauses they did not
   mark. Read the failures before trusting a precision figure.
-- One run per contract. Run twice to see how much the numbers move between runs.
+- Runs differ by a case or two per field, which is why the tables above give ranges.
+- The two grounding fixes came from reading failures on these 30 contracts. They are
+  general rules with their own unit tests, but a fresh sample from the test split would
+  confirm them without that bias.
