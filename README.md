@@ -205,11 +205,28 @@ the test set. With `gpt-5.4-mini`, November 2026, the first prompt against the r
 | Clause findings the lawyers also marked | 60 of 78 | 63 of 85 | 60 of 74 | 62 of 74 |
 | Fields reported where the lawyers marked nothing | 30 | 33 | 23 | 19 |
 
-Retrieval puts a labelled passage in the top 8 chunks for 181 of 201 labelled fields. A run
-over the 30 contracts costs $0.13 to $0.27, depending on OpenAI's prompt cache.
+The same v4 prompt with Anthropic's `claude-haiku-5-5`, also run twice on the test set:
+
+| measure | gpt-5.4-mini, runs 6 and 7 | claude-haiku-5-5, two runs |
+|---|---|---|
+| Fields reported where the lawyers marked nothing | 23 and 19 | 13 and 10 |
+| Labelled fields not found | 24 and 24 | 28 and 27 |
+| Clause findings the lawyers also marked | 60 and 62 of 74 | 60 of 71 and 60 of 68 |
+| Agreement date, correct value | 26 and 25 of 28 | 25 and 25 of 28 |
+| Effective date, correct value | 14 and 14 of 18 | 15 and 16 of 18 |
+| Median time per contract | 3.6 and 3.7 s | 11.9 and 11.5 s |
+| Cost of the 30 contracts | $0.26 and $0.16 | $0.08 and $0.08 |
+
+Haiku reports less and misses a little more, at half to a third of the cost and three times
+the time. Some of its misses are dates it left out where the contract gives none or two.
+The prompt was tuned with gpt-5.4-mini. Gemini is supported and its adapter is tested
+against mocked API responses, but it was not measured: on 30 November 2026 its free tier
+answered with 503 (high demand) or timed out.
+
+Retrieval puts a labelled passage in the top 8 chunks for 181 of 201 labelled fields.
 [evals/README.md](evals/README.md) explains the graders and has every field with its
-interval, how the prompt was tuned, what the failures show, and the grounding bugs the runs
-found.
+interval, how the prompt was tuned, how the providers differ, what the failures show, and
+the grounding bugs the runs found.
 
 ## License
 

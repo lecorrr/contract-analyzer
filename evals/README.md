@@ -75,7 +75,8 @@ must be graded wrong.
 Runs with `gpt-5.4-mini` on 29 and 30 November 2026: seven extraction runs over the 30 test
 contracts, five with prompt `extraction-v1` and two with `extraction-v4`; four over the 50
 development contracts, one per prompt version; and one retrieval run with
-`text-embedding-3-small`. The files are in `results/`;
+`text-embedding-3-small`. Two more test runs of `extraction-v4` use `claude-haiku-5-5`, on
+30 November. The files are in `results/`;
 `uv run python -m evals.report evals/results/<file>` rebuilds a run's tables.
 
 ### Grounding bugs the runs found
@@ -178,6 +179,52 @@ Retrieval puts a labelled passage among the top 3 chunks for 162 of 201 labelled
 and 16 of 23 effective dates in the top 8. That matters less than it seems: a long contract
 always goes to the model with its first 4000 characters, where dates are usually stated.
 
+### Another provider
+
+`claude-haiku-5-5` ran v4 twice on the test set, with the prompt as tuned for
+`gpt-5.4-mini`. Per field, each cell gives the two runs, against gpt-5.4-mini's runs 6 and 7:
+
+| field | wrong finds, gpt-5.4-mini | wrong finds, haiku | misses, gpt-5.4-mini | misses, haiku |
+|---|---|---|---|---|
+| agreement_date | 0, 0 | 0, 0 | 0, 1 | 3, 3 |
+| effective_date | 4, 3 | 1, 1 | 5, 7 | 6, 5 |
+| expiration_date | 2, 2 | 1, 1 | 9, 8 | 9, 9 |
+| governing_law | 1, 0 | 0, 0 | 0, 0 | 0, 0 |
+| renewal_notice_days | 2, 2 | 0, 0 | 0, 0 | 0, 0 |
+| auto_renewal | 0, 1 | 1, 0 | 1, 1 | 1, 1 |
+| termination_for_convenience | 3, 3 | 4, 3 | 0, 0 | 0, 0 |
+| anti_assignment | 1, 1 | 0, 0 | 1, 0 | 1, 1 |
+| change_of_control | 5, 3 | 2, 2 | 0, 0 | 0, 0 |
+| non_compete | 0, 0 | 0, 0 | 1, 1 | 1, 1 |
+| exclusivity | 4, 2 | 3, 2 | 0, 0 | 0, 0 |
+| liability_cap | 1, 2 | 1, 1 | 7, 6 | 7, 7 |
+| all fields | 23, 19 | 13, 10 | 24, 24 | 28, 27 |
+
+- **Haiku keeps to the definitions more closely.** Nine of gpt-5.4-mini's wrong finds come
+  back in both of its runs and in neither Haiku run. Among them: a notice to agree or
+  negotiate an extension reported as a renewal notice (Accelerated Technologies, ChipMOS),
+  and an effective date for a contract that is only "dated as of" a date (HC2, Spôk), both
+  of which v4's definitions exclude. Haiku has one wrong find of its own in both runs: a
+  sentence on how to send a notice, taken as termination for convenience (PC Quote).
+- **Some misses are right answers.** Haiku leaves out three agreement dates in both runs.
+  Soupman's contract leaves its date blank ("______ day of ______________, 2015"), where
+  gpt-5.4-mini gave 1 January 2015 in one run and 14 August 2015 in the other, and the
+  grader counts both as found. West Pharmaceutical's parties signed on different days, and
+  gpt-5.4-mini gave the date the lawyers did not mark. Thrivent's is a real miss, which
+  gpt-5.4-mini also made in one run.
+- **Grounding let the invented dates through.** It checks that a date's quote contains the
+  year, not the day and month, so a made-up day in the right year passes.
+- **Cost and time.** Haiku's quotes are shorter, about 125 characters on average against
+  200, yet it bills about four times the output tokens: 84 thousand per run against
+  20 thousand. Its median contract takes 11.5 to 11.9 s against 3.6 to 3.7 s, and a run
+  costs $0.08 against $0.16 to $0.26. Its first reply was cut short for one contract in one
+  run and two in the other; the retry returned a complete reply each time, and the tokens of
+  the cut replies are not in the cost.
+- **Gemini** is supported and its adapter is tested against mocked API responses, but it
+  was not measured. On 30 November 2026 the extraction jobs given to a free-tier key failed
+  with 503 (high demand) or 504 after 60 s, both with `gemini-3.5-flash`, which Google now
+  routes to `gemini-3.6-flash`, and with `gemini-3.8-flash`.
+
 ### What the failures show
 
 - **Expiration date.** The 8 misses are the same contracts in all four runs of both
@@ -224,6 +271,8 @@ always goes to the model with its first 4000 characters, where dates are usually
   on liability. Read the failures before trusting a precision figure.
 - Runs of the same prompt differ by 3 to 6% of field outcomes, which is why the tables give
   ranges and why prompt versions were compared contract by contract, not by totals.
+- Grounding checks a date's year, not its day and month, and the grader cannot check a date
+  the lawyers did not state, so an invented day inside the right year is counted as found.
 - The prompt was tuned on the development set only, and the test set was run with v4 once
   it was fixed. The grounding fixes in `17463a2` came from reading failures on the test
   contracts; they are general rules with their own unit tests, but a fresh sample from the

@@ -8,8 +8,9 @@ follow [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Evaluation results in `evals/results/`: seven extraction runs on the test set and four on
-  the development set, one per prompt version, with `gpt-5.4-mini`, and a retrieval run.
-  Both READMEs summarize them with what the failures show.
+  the development set, one per prompt version, with `gpt-5.4-mini`; two test-set runs with
+  `claude-haiku-5-5`; and a retrieval run. Both READMEs summarize them, compare the two
+  providers and say what the failures show.
 - A development set of 50 CUAD contracts outside the test split, for tuning prompts
   (`make eval SET=dev`); result files and reports name the set they come from.
 - `WORKER_JOB_DEADLINE_S` (default 840 s): a contract job that runs longer is stopped and
