@@ -1,13 +1,14 @@
 import io
 import unicodedata
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import PurePath
 
 import docx
 import pypdf
 from docx.opc.exceptions import OpcError
-from pypdf.errors import PdfReadError
+from pypdf.errors import PyPdfError
 
 from contract_analyzer.core.errors import InvalidInputError
 
@@ -18,6 +19,28 @@ TEXT = "text/plain"
 _MAX_PDF_PAGES = 500
 _MAX_DOCX_UNCOMPRESSED = 50 * 1024 * 1024
 _MAX_TITLE_CHARS = 120
+# A damaged PDF makes pypdf raise its own errors, some outside PdfReadError, and built-in
+# ones from inside the library when an object has the wrong type.
+_PDF_ERRORS = (
+    PyPdfError,
+    ValueError,
+    TypeError,
+    KeyError,
+    IndexError,
+    AttributeError,
+    RecursionError,
+)
+# A damaged DOCX fails in the zip layer (corrupt data, an unsupported compression method)
+# or in its XML, where lxml raises XMLSyntaxError, a SyntaxError.
+_DOCX_ERRORS = (
+    zipfile.BadZipFile,
+    zlib.error,
+    NotImplementedError,
+    OpcError,
+    KeyError,
+    ValueError,
+    SyntaxError,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +75,7 @@ def _pdf_text(data: bytes) -> str:
         if len(reader.pages) > _MAX_PDF_PAGES:
             raise InvalidInputError(f"the PDF has more than {_MAX_PDF_PAGES} pages")
         return "\n".join(page.extract_text() or "" for page in reader.pages)
-    except (PdfReadError, ValueError) as e:
+    except _PDF_ERRORS as e:
         raise InvalidInputError(f"the PDF cannot be read: {e}") from e
 
 
@@ -62,11 +85,11 @@ def _docx_text(data: bytes) -> str:
             if sum(info.file_size for info in archive.infolist()) > _MAX_DOCX_UNCOMPRESSED:
                 raise InvalidInputError("the DOCX unpacks to more than 50 MB")
         document = docx.Document(io.BytesIO(data))
-    except (zipfile.BadZipFile, OpcError, KeyError, ValueError) as e:
+        lines = [paragraph.text for paragraph in document.paragraphs]
+        for table in document.tables:
+            lines.extend(" | ".join(cell.text for cell in row.cells) for row in table.rows)
+    except _DOCX_ERRORS as e:
         raise InvalidInputError(f"the file is not a readable DOCX: {e}") from e
-    lines = [paragraph.text for paragraph in document.paragraphs]
-    for table in document.tables:
-        lines.extend(" | ".join(cell.text for cell in row.cells) for row in table.rows)
     return "\n".join(lines)
 
 
