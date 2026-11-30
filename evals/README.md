@@ -245,8 +245,8 @@ always goes to the model with its first 4000 characters, where dates are usually
   200, yet it bills about four times the output tokens: 84 thousand per run against
   20 thousand. Its median contract takes 11.5 to 11.9 s against 3.6 to 3.7 s, and a run
   costs $0.08 against $0.16 to $0.26. Its first reply was cut short for one contract in one
-  run and two in the other; the retry returned a complete reply each time, and the tokens of
-  the cut replies are not in the cost.
+  run and two in the other; the retry returned a complete reply each time. The tokens of the
+  cut replies are not in the cost: these runs predate 0.2.3, which counts them.
 - **Gemini** is supported and its adapter is tested against mocked API responses, but it
   was not measured. On 30 November 2026 the extraction jobs given to a free-tier key failed
   with 503 (high demand) or 504 after 60 s, both with `gemini-3.5-flash`, which Google now

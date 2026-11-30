@@ -3,6 +3,16 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.3] - 2026-12-01
+
+### Fixed
+
+- A model reply that came back unusable (cut off at the token limit, not matching the
+  schema, or a refusal) is charged by the provider, but its tokens were dropped with the
+  error. They were missing from the cost, from the tenant's monthly budget and from the
+  evaluation's cost, and a run that failed twice recorded nothing. The tokens of every reply
+  are now recorded as it arrives, so a failed or retried run is charged in full.
+
 ## [0.2.2] - 2026-11-30
 
 ### Added
