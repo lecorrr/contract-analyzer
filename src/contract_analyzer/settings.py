@@ -52,7 +52,7 @@ class ProviderSettings(_EnvSettings):
     anthropic_api_key: SecretStr | None = None
     anthropic_model: str = "claude-haiku-5-5"
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-3.5-flash"
+    gemini_model: str = "gemini-3.8-flash"
     llm_timeout_s: float = Field(60.0, gt=0)
     llm_max_retries: int = Field(2, ge=0, le=10)
     extraction_max_input_tokens: int = Field(24_000, ge=2_000)

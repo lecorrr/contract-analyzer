@@ -21,7 +21,8 @@ class Price:
     long_output: Decimal | None = None
 
 
-# List prices checked on 2026-11-28 against the providers' pricing pages.
+# List prices checked on 2026-11-28 against the providers' pricing pages, Gemini's on 2026-11-30.
+# Gemini 3.6 and 3.8 Flash prices double on 2027-01-01.
 # Cached tokens of a model without a cached price are billed at the input price (an overestimate).
 PRICES: dict[str, Price] = {
     "gpt-5.4": Price(Decimal("2.50"), Decimal("15.00"), Decimal("0.25")),
@@ -36,7 +37,8 @@ PRICES: dict[str, Price] = {
         long_input=Decimal("0.50"),
         long_output=Decimal("2.50"),
     ),
-    "gemini-3.5-flash": Price(Decimal("1.50"), Decimal("9.00")),
+    "gemini-3.8-flash": Price(Decimal("0.75"), Decimal("3.75"), Decimal("0.075")),
+    "gemini-3.6-flash": Price(Decimal("0.75"), Decimal("3.75"), Decimal("0.075")),
     "gemini-3.1-flash-lite": Price(Decimal("0.25"), Decimal("1.50")),
     "gemini-2.5-flash": Price(Decimal("0.30"), Decimal("2.50")),
     "text-embedding-3-small": Price(Decimal("0.02"), Decimal(0)),

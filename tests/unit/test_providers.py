@@ -117,7 +117,7 @@ def gemini_model(recorder: Recorder) -> GeminiChatModel:
             httpx_async_client=httpx2.AsyncClient(transport=httpx2.MockTransport(recorder))
         ),
     )
-    return GeminiChatModel(client, "gemini-3.5-flash")
+    return GeminiChatModel(client, "gemini-3.8-flash")
 
 
 async def collect(model: ChatModel, **kwargs: Any) -> list[StreamEvent]:
@@ -511,7 +511,7 @@ class TestGemini:
 
         assert result.value == Verdict(answer="60 days", confident=True)
         assert result.usage == Usage(70, 20, 20)
-        assert recorder.paths[-1].endswith("gemini-3.5-flash:generateContent")
+        assert recorder.paths[-1].endswith("gemini-3.8-flash:generateContent")
         assert recorder.body["generationConfig"]["responseMimeType"] == "application/json"
 
     async def test_the_extraction_schema_is_sent_as_json_schema(self) -> None:

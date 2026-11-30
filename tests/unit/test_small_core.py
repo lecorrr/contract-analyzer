@@ -20,9 +20,10 @@ from contract_analyzer.core.ids import new_id
 from contract_analyzer.core.pagination import Cursor, decode_cursor, encode_cursor
 from contract_analyzer.core.spans import Span, merge_spans
 from contract_analyzer.core.sparse import encode_document, encode_query, terms
-from contract_analyzer.llm.pricing import cost_usd
+from contract_analyzer.llm.pricing import PRICES, cost_usd
 from contract_analyzer.llm.types import Usage
 from contract_analyzer.services.usage import month_start, next_month_start
+from contract_analyzer.settings import ProviderSettings
 
 
 def test_ids_are_version_7_and_ordered_by_time() -> None:
@@ -170,6 +171,15 @@ def test_cost_uses_cached_and_long_context_rates() -> None:
     # Haiku 5.5 bills the whole request at the higher rate past 100k prompt tokens.
     assert cost_usd("claude-haiku-5-5", Usage(200_000, 10_000, 0)) == Decimal("0.125")
     assert cost_usd("unlisted-model", Usage(10, 10, 0)) is None
+
+
+def test_every_default_model_has_a_price() -> None:
+    # Usage of an unpriced model is recorded at no cost, so budgets would not count it.
+    fields = ProviderSettings.model_fields
+    defaults = [field.default for name, field in fields.items() if name.endswith("_model")]
+
+    assert len(defaults) == 5
+    assert [model for model in defaults if model not in PRICES] == []
 
 
 def test_month_boundaries_are_utc() -> None:

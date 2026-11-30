@@ -150,7 +150,7 @@ async def test_the_container_wires_every_configured_provider(
     assert models == {
         "openai": ("InstrumentedChatModel", "gpt-5.4-mini"),
         "anthropic": ("InstrumentedChatModel", "claude-haiku-5-5"),
-        "gemini": ("InstrumentedChatModel", "gemini-3.5-flash"),
+        "gemini": ("InstrumentedChatModel", "gemini-3.8-flash"),
     }
 
 

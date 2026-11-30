@@ -254,7 +254,7 @@ def embedder() -> Embedder:
 @pytest.fixture
 async def harness(settings: Settings, redis_url: str, embedder: Embedder) -> AsyncIterator[Harness]:
     chat = ScriptedChatModel(provider="openai", model="gpt-5.4-mini")
-    gemini = ScriptedChatModel(provider="gemini", model="gemini-3.5-flash")
+    gemini = ScriptedChatModel(provider="gemini", model="gemini-3.8-flash")
     receiver = WebhookReceiver()
     webhook_http = httpx.AsyncClient(transport=httpx.MockTransport(receiver))
     app = create_app(

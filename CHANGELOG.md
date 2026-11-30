@@ -17,6 +17,9 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The default Gemini model is `gemini-3.8-flash`. Google deprecated `gemini-3.5-flash` in
+  October 2026 and routes its requests to `gemini-3.6-flash`; the cost table lists both.
+
 - Extraction prompt `extraction-v4`, revised three times on the development set.
   Field definitions say what does not count where the model over-reported: an extension
   both parties must agree to is not auto-renewal; a notice asking for an extension is not
