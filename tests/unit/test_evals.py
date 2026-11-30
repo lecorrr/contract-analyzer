@@ -10,6 +10,7 @@ import pytest
 from contract_analyzer.core.errors import ProviderError, ProviderOutputError
 from contract_analyzer.core.prompts import EXTRACTION_PROMPT_VERSION
 from contract_analyzer.core.terms import QuotedNumber, QuotedText, ground_terms
+from contract_analyzer.core.usage import Usage
 from contract_analyzer.embeddings.hashing import HashingEmbedder
 from contract_analyzer.embeddings.types import Embeddings, EmbeddingTask
 from contract_analyzer.llm.scripted import ScriptedChatModel
@@ -522,16 +523,35 @@ async def test_a_retry_keeps_each_rejected_quote_and_why() -> None:
     assert second["issues"] == []
 
 
-async def test_an_invalid_reply_is_kept_with_its_error() -> None:
+async def test_an_invalid_reply_is_kept_with_its_error_and_its_tokens_counted() -> None:
     case = Case("Short", CONTRACT_TEXT, gold_for(CONTRACT_TEXT, LABELS))
     chat = ScriptedChatModel()
-    chat.structured.extend([ProviderOutputError("the reply was cut off"), terms_payload()])
+    cut_off = ProviderOutputError("the reply was cut off", usage=Usage(500, 100))
+    chat.structured.extend([cut_off, terms_payload()])
 
     [row] = await run_extraction([case], chat, HashingEmbedder(64), LIMITS, concurrency=1)
 
     invalid, valid = json.loads(json.dumps(row))["replies"]
     assert invalid == {"invalid": "the reply was cut off"}
     assert valid["issues"] == []
+    assert (row["input_tokens"], row["output_tokens"]) == (1500, 300)
+
+
+async def test_a_contract_that_fails_still_records_what_its_replies_cost() -> None:
+    case = Case("Short", CONTRACT_TEXT, gold_for(CONTRACT_TEXT, LABELS))
+    chat = ScriptedChatModel(model="gpt-5.4-mini")
+    chat.structured.extend(
+        [
+            ProviderOutputError("cut off", usage=Usage(1000, 200)),
+            ProviderOutputError("cut off again", usage=Usage(1000, 200)),
+        ]
+    )
+
+    [row] = await run_extraction([case], chat, HashingEmbedder(64), LIMITS, concurrency=1)
+
+    assert row["error"] == "ProviderOutputError: cut off again"
+    assert (row["input_tokens"], row["output_tokens"]) == (2000, 400)
+    assert row["cost_usd"] == pytest.approx(0.0033)
 
 
 async def test_retrieval_run_scores_every_labelled_field() -> None:
@@ -541,6 +561,21 @@ async def test_retrieval_run_scores_every_labelled_field() -> None:
 
     assert sorted(row["field"] for row in rows) == sorted(LABELS)
     assert all(isinstance(row["recall@3"], bool) and "recall@8" in row for row in rows)
+
+
+async def test_the_cost_of_a_run_includes_contracts_that_failed() -> None:
+    case = Case("Short", CONTRACT_TEXT, gold_for(CONTRACT_TEXT, LABELS))
+    chat = ScriptedChatModel(model="gpt-5.4-mini")
+    cut_off = ProviderOutputError("cut off", usage=Usage(1000, 200))
+    chat.structured.extend([terms_payload(), cut_off, cut_off])
+    rows = await run_extraction([case, case], chat, HashingEmbedder(64), LIMITS, concurrency=1)
+
+    summary = report.summarize(rows)
+
+    [failed] = [row for row in rows if "error" in row]
+    assert failed["cost_usd"] == pytest.approx(0.0033)
+    total = sum(row["cost_usd"] for row in rows)
+    assert f" {total:.4f} |" in summary
 
 
 async def test_report_summarises_extraction_errors_and_retrieval(tmp_path: Path) -> None:

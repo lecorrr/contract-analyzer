@@ -49,7 +49,10 @@ Dependencies point down this list; `make check` enforces it with import-linter.
 Transient provider errors (rate limits, timeouts, 5xx) make the job retry with backoff;
 anything else fails the extraction and sends `extraction.failed`. So does a job that runs
 past `WORKER_JOB_DEADLINE_S` or was cut short on every try, so no contract is left
-processing. A contract that was already processed keeps its previous terms.
+processing. A contract that was already processed keeps its previous terms. The tokens of
+every reply are recorded as it arrives, in a transaction of their own, including a reply
+that comes back unusable: the provider charges for it, so it counts toward the cost and the
+budget even when the run fails.
 
 ## Questions
 
@@ -110,7 +113,7 @@ into our code.
 | Webhook URL used to reach internal hosts (SSRF) | https only, public hosts only, and the resolved address is checked again before each delivery. |
 | Forged webhooks | HMAC-SHA256 signatures with a timestamp; secrets encrypted with AES-256-GCM, bound to their endpoint id. |
 | Hostile files | Body cap before authentication, size limit, type from content, decompressed-size limit for DOCX; a damaged file is a 400, not a 500. |
-| Cost abuse | Per-key rate limits (GCRA in Redis), a monthly budget checked before model work, token limits on every call. |
+| Cost abuse | Per-key rate limits (GCRA in Redis), a monthly budget checked before model work, token limits on every call, and every reply's tokens counted, unusable ones too. |
 | Secrets in logs | Logs carry ids and counts, never contract text, prompts or keys. |
 
 Accepted: webhooks are at least once (receivers deduplicate on `webhook-id`); `/metrics`

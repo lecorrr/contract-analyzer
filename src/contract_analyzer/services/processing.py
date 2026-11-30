@@ -11,10 +11,12 @@ from contract_analyzer.core.enums import ContractStatus, UsageKind, WebhookEvent
 from contract_analyzer.core.errors import InvalidInputError, ServiceUnavailableError
 from contract_analyzer.core.spans import Span
 from contract_analyzer.core.terms import scalar_findings
+from contract_analyzer.core.usage import Usage
 from contract_analyzer.db import contracts as contracts_db
 from contract_analyzer.db.contracts import ExtractionResult
 from contract_analyzer.db.models import Contract, ContractChunk
 from contract_analyzer.db.session import tenant_session
+from contract_analyzer.llm.pricing import cost_usd
 from contract_analyzer.llm.types import ChatModel
 from contract_analyzer.metrics import EXTRACTED_FIELDS
 from contract_analyzer.services.extraction import ExcerptFinder, ExtractionLimits, extract_terms
@@ -23,7 +25,7 @@ from contract_analyzer.services.retrieval import ChunkInput, Retriever, excerpt_
 from contract_analyzer.services.usage import (
     check_budget,
     record_embedding_usage,
-    record_usage,
+    record_usage_now,
 )
 from contract_analyzer.services.webhooks import queue_event
 
@@ -132,6 +134,16 @@ class ContractProcessor:
         if chat is None:
             raise InvalidInputError(f"provider {extraction.provider!r} is not configured")
 
+        async def record_reply(usage: Usage) -> None:
+            await record_usage_now(
+                self._sessionmaker,
+                tenant_id,
+                kind=UsageKind.EXTRACTION,
+                provider=chat.provider,
+                model=chat.model,
+                usage=usage,
+            )
+
         started = time.perf_counter()
         outcome = await extract_terms(
             contract.text,
@@ -139,18 +151,11 @@ class ContractProcessor:
             max_input_tokens=self._limits.max_input_tokens,
             max_output_tokens=self._limits.max_output_tokens,
             find_excerpts=self._excerpt_finder(tenant_id, contract.id, chunks),
+            on_usage=record_reply,
         )
         latency_ms = int((time.perf_counter() - started) * 1000)
 
         async with tenant_session(self._sessionmaker, tenant_id) as session:
-            cost = await record_usage(
-                session,
-                tenant_id,
-                kind=UsageKind.EXTRACTION,
-                provider=chat.provider,
-                model=chat.model,
-                usage=outcome.usage,
-            )
             await contracts_db.save_terms(
                 session,
                 tenant_id=tenant_id,
@@ -165,7 +170,7 @@ class ContractProcessor:
                     strategy=outcome.strategy,
                     input_tokens=outcome.usage.input_tokens,
                     output_tokens=outcome.usage.output_tokens,
-                    cost_usd=cost,
+                    cost_usd=cost_usd(chat.model, outcome.usage),
                     latency_ms=latency_ms,
                     unverified_fields=sorted({issue.field for issue in outcome.unverified}),
                 ),

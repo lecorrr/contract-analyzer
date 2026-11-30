@@ -47,24 +47,31 @@ class OpenAIChatModel:
         max_output_tokens: int,
     ) -> Structured[M]:
         try:
-            completion = await self._client.chat.completions.parse(
+            response = await self._client.chat.completions.with_raw_response.parse(
                 model=self.model,
                 messages=_to_openai(system, messages),
                 response_format=schema,
                 max_completion_tokens=max_output_tokens,
             )
-        except (openai.LengthFinishReasonError, openai.ContentFilterFinishReasonError) as e:
-            raise ProviderOutputError(f"openai: {e}") from e
-        except pydantic.ValidationError as e:
-            raise ProviderOutputError(f"openai: reply does not match the schema: {e}") from e
         except openai.APIError as e:
             raise _provider_error(e) from e
+        # Usage is read before the reply is parsed, so that a reply that cannot be used
+        # still reports what it cost.
+        usage = _raw_usage(response.http_response.json())
+        try:
+            completion = response.parse()
+        except (openai.LengthFinishReasonError, openai.ContentFilterFinishReasonError) as e:
+            raise ProviderOutputError(f"openai: {e}", usage=usage) from e
+        except pydantic.ValidationError as e:
+            raise ProviderOutputError(
+                f"openai: reply does not match the schema: {e}", usage=usage
+            ) from e
         message = completion.choices[0].message
         if message.refusal:
-            raise ProviderOutputError(f"openai refused: {message.refusal}")
+            raise ProviderOutputError(f"openai refused: {message.refusal}", usage=usage)
         if message.parsed is None:
-            raise ProviderOutputError("openai: reply has no structured output")
-        return Structured(message.parsed, _usage(completion.usage))
+            raise ProviderOutputError("openai: reply has no structured output", usage=usage)
+        return Structured(message.parsed, usage)
 
     async def stream_turn(
         self,
@@ -144,6 +151,11 @@ def _tool(spec: ToolSpec) -> ChatCompletionToolParam:
             "parameters": dict(spec.parameters),
         },
     }
+
+
+def _raw_usage(body: object) -> Usage:
+    usage = body.get("usage") if isinstance(body, dict) else None
+    return _usage(CompletionUsage.model_validate(usage)) if usage else Usage()
 
 
 def _usage(usage: CompletionUsage | None) -> Usage:

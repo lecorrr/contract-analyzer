@@ -56,11 +56,14 @@ async def extract_terms(
     max_input_tokens: int,
     max_output_tokens: int,
     find_excerpts: ExcerptFinder,
+    on_usage: Callable[[Usage], Awaitable[None]],
 ) -> ExtractionOutcome:
     """Extract and verify terms; one retry fixes invalid JSON or quotes that do not match.
 
     A contract that fits max_input_tokens goes to the model whole. A longer one is cut
-    down to its first page plus the passages retrieved for each field.
+    down to its first page plus the passages retrieved for each field. on_usage is awaited
+    with the tokens of every reply as it arrives, usable or not, so a run that fails
+    after a reply is still charged for it.
     """
     if estimate_tokens(text) <= max_input_tokens:
         strategy, context = ExtractionStrategy.FULL_TEXT, text
@@ -84,12 +87,15 @@ async def extract_terms(
                 max_output_tokens=max_output_tokens,
             )
         except ProviderOutputError as e:
+            usage += e.usage
+            await on_usage(e.usage)
             if attempt == _MAX_ATTEMPTS:
                 raise
             messages = [Message.user(f"{request}\n\n{invalid_output_feedback(str(e))}")]
             attempt += 1
             continue
         usage += reply.usage
+        await on_usage(reply.usage)
         grounded = ground_terms(reply.value, text)
         if not grounded.issues or attempt == _MAX_ATTEMPTS:
             return ExtractionOutcome(grounded.terms, grounded.issues, strategy, usage, attempt)

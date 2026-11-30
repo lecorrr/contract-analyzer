@@ -1,13 +1,15 @@
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from arq.constants import retry_key_prefix
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from contract_analyzer.core.errors import ProviderError
+from contract_analyzer.core.errors import ProviderError, ProviderOutputError
+from contract_analyzer.core.usage import Usage
 from contract_analyzer.services.jobs import PROCESS_CONTRACT
 from tests.factories import terms_payload
 from tests.integration.conftest import Harness, Tenant
@@ -52,6 +54,40 @@ async def test_a_permanent_error_fails_the_run_and_notifies(harness: Harness) ->
     assert detail["extractions"][0]["status"] == "failed"
     (request,) = harness.receiver.requests
     assert json.loads(request.content)["type"] == "extraction.failed"
+
+
+async def test_tokens_of_unusable_replies_count_toward_the_budget(harness: Harness) -> None:
+    tenant = await harness.tenant(budget=Decimal("25.00"))
+    harness.chat.structured.extend(
+        [
+            ProviderOutputError("cut off", usage=Usage(1000, 200)),
+            ProviderOutputError("cut off again", usage=Usage(1000, 200)),
+        ]
+    )
+
+    created = await harness.client.post("/v1/contracts", files=upload(), headers=tenant.headers)
+    await harness.run_jobs()
+
+    detail = (await harness.client.get(created.headers["location"], headers=tenant.headers)).json()
+    usage = (await harness.client.get("/v1/usage", headers=tenant.headers)).json()
+    assert detail["status"] == "failed"
+    assert Decimal(usage["cost_usd"]) == Decimal("0.003300")
+
+
+async def test_a_run_counts_the_unusable_reply_it_retried_after(harness: Harness) -> None:
+    tenant = await harness.tenant(budget=Decimal("25.00"))
+    harness.chat.structured.extend(
+        [ProviderOutputError("cut off", usage=Usage(1000, 200)), terms_payload()]
+    )
+
+    created = await harness.client.post("/v1/contracts", files=upload(), headers=tenant.headers)
+    await harness.run_jobs()
+
+    detail = (await harness.client.get(created.headers["location"], headers=tenant.headers)).json()
+    usage = (await harness.client.get("/v1/usage", headers=tenant.headers)).json()
+    assert detail["status"] == "ready"
+    assert Decimal(detail["extractions"][0]["cost_usd"]) == Decimal("0.003300")
+    assert Decimal(usage["cost_usd"]) == Decimal("0.003300")
 
 
 async def test_a_failed_delivery_is_retried_by_the_dispatcher(

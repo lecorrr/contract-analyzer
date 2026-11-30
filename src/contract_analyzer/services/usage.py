@@ -51,16 +51,31 @@ async def record_embedding_usage(
     model: str,
     tokens: int,
 ) -> None:
-    if tokens <= 0:
+    await record_usage_now(
+        sessionmaker,
+        tenant_id,
+        kind=UsageKind.EMBEDDING,
+        provider=provider,
+        model=model,
+        usage=Usage(tokens, 0),
+    )
+
+
+async def record_usage_now(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    tenant_id: uuid.UUID,
+    *,
+    kind: UsageKind,
+    provider: str,
+    model: str,
+    usage: Usage,
+) -> None:
+    """Record usage in a transaction of its own, so it stays counted if later work fails."""
+    if usage == Usage():
         return
     async with tenant_session(sessionmaker, tenant_id) as session:
         await record_usage(
-            session,
-            tenant_id,
-            kind=UsageKind.EMBEDDING,
-            provider=provider,
-            model=model,
-            usage=Usage(tokens, 0),
+            session, tenant_id, kind=kind, provider=provider, model=model, usage=usage
         )
 
 

@@ -55,7 +55,8 @@ def _extraction_section(title: str, runs: pd.DataFrame) -> str:
 
 def _overview(runs: pd.DataFrame, finished: pd.DataFrame) -> pd.DataFrame:
     latency_s = _column(finished, "latency_ms") / 1000
-    costs = _column(finished, "cost_usd").dropna()
+    # A contract that failed still cost what its replies cost.
+    costs = _column(runs, "cost_usd").dropna()
     return pd.DataFrame(
         [
             {

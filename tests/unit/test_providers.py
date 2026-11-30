@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 import httpx2
 import pytest
-from anthropic import AsyncAnthropic
+from anthropic import AsyncAnthropic, transform_schema
 from google import genai
 from google.genai import types as genai_types
 from openai import AsyncOpenAI
@@ -130,7 +130,9 @@ async def collect(model: ChatModel, **kwargs: Any) -> list[StreamEvent]:
     return [event async for event in model.stream_turn(**(defaults | kwargs))]
 
 
-def openai_completion(content: str, *, refusal: str | None = None) -> dict[str, Any]:
+def openai_completion(
+    content: str, *, refusal: str | None = None, finish: str = "stop"
+) -> dict[str, Any]:
     return {
         "id": "chatcmpl-1",
         "object": "chat.completion",
@@ -139,7 +141,7 @@ def openai_completion(content: str, *, refusal: str | None = None) -> dict[str, 
         "choices": [
             {
                 "index": 0,
-                "finish_reason": "stop",
+                "finish_reason": finish,
                 "message": {"role": "assistant", "content": content, "refusal": refusal},
             }
         ],
@@ -183,13 +185,27 @@ class TestOpenAI:
         assert body["max_completion_tokens"] == 300
         assert [m["role"] for m in body["messages"]] == ["system", "user"]
 
-    async def test_a_refusal_is_an_output_error(self) -> None:
-        recorder = Recorder(lambda _: reply(200, openai_completion("", refusal="I can't help.")))
+    @pytest.mark.parametrize(
+        ("completion", "reason"),
+        [
+            (openai_completion("", refusal="I can't help."), "refused: I can't help"),
+            (openai_completion('{"answer": "60', finish="length"), "length limit was reached"),
+            (
+                openai_completion('{"answer": 60, "confident": "maybe"}'),
+                "does not match the schema",
+            ),
+        ],
+    )
+    async def test_an_unusable_reply_is_an_output_error_with_the_tokens_it_cost(
+        self, completion: dict[str, Any], reason: str
+    ) -> None:
+        recorder = Recorder(lambda _: reply(200, completion))
 
-        with pytest.raises(ProviderOutputError, match="refused: I can't help"):
+        with pytest.raises(ProviderOutputError, match=reason) as raised:
             await openai_model(recorder).generate_structured(
                 system="s", messages=[Message.user("t")], schema=Verdict, max_output_tokens=10
             )
+        assert raised.value.usage == Usage(120, 30, 100)
 
     @pytest.mark.parametrize(("status", "transient"), [(429, True), (503, True), (401, False)])
     async def test_http_errors_say_whether_a_retry_may_help(
@@ -360,15 +376,31 @@ class TestAnthropic:
         assert result.value == Verdict(answer="60 days", confident=False)
         assert result.usage == Usage(80, 20, 30)
         assert recorder.body["system"] == "Extract."
-        assert recorder.body["output_config"]["format"]["type"] == "json_schema"
+        assert recorder.body["output_config"] == {
+            "format": {"type": "json_schema", "schema": transform_schema(Verdict)}
+        }
 
-    async def test_invalid_json_is_an_output_error(self) -> None:
-        recorder = Recorder(lambda _: reply(200, anthropic_message('{"answer": ')))
+    @pytest.mark.parametrize(
+        ("message", "reason"),
+        [
+            (
+                anthropic_message('{"answer": ') | {"stop_reason": "max_tokens"},
+                r"does not match the schema \(stopped at max_tokens\)",
+            ),
+            (anthropic_message('{"answer": 60}'), "does not match the schema"),
+            (anthropic_message("") | {"stop_reason": "refusal"}, "refused"),
+        ],
+    )
+    async def test_an_unusable_reply_is_an_output_error_with_the_tokens_it_cost(
+        self, message: dict[str, Any], reason: str
+    ) -> None:
+        recorder = Recorder(lambda _: reply(200, message))
 
-        with pytest.raises(ProviderOutputError, match="does not match the schema"):
+        with pytest.raises(ProviderOutputError, match=reason) as raised:
             await anthropic_model(recorder).generate_structured(
                 system="s", messages=[Message.user("t")], schema=Verdict, max_output_tokens=10
             )
+        assert raised.value.usage == Usage(80, 20, 30)
 
     async def test_overloaded_is_transient(self) -> None:
         recorder = Recorder(
@@ -534,15 +566,23 @@ class TestGemini:
         assert config["responseJsonSchema"] == TermsPayload.model_json_schema()
         assert result.value == payload
 
-    async def test_a_reply_cut_off_at_the_token_limit_is_an_output_error(self) -> None:
-        recorder = Recorder(
-            lambda _: reply(200, gemini_response([{"text": '{"ans'}], "MAX_TOKENS"))
-        )
+    @pytest.mark.parametrize(
+        ("response", "reason"),
+        [
+            (gemini_response([{"text": '{"ans'}], "MAX_TOKENS"), "MAX_TOKENS"),
+            (gemini_response([{"text": '{"answer": 60}'}]), "does not match the schema"),
+        ],
+    )
+    async def test_an_unusable_reply_is_an_output_error_with_the_tokens_it_cost(
+        self, response: dict[str, Any], reason: str
+    ) -> None:
+        recorder = Recorder(lambda _: reply(200, response))
 
-        with pytest.raises(ProviderOutputError, match="MAX_TOKENS"):
+        with pytest.raises(ProviderOutputError, match=reason) as raised:
             await gemini_model(recorder).generate_structured(
                 system="s", messages=[Message.user("t")], schema=Verdict, max_output_tokens=10
             )
+        assert raised.value.usage == Usage(70, 20, 20)
 
     async def test_rate_limit_is_transient(self) -> None:
         recorder = Recorder(

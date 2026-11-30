@@ -17,7 +17,7 @@ import uuid
 import warnings
 from collections.abc import AsyncIterator, Sequence
 from contextlib import AsyncExitStack
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -31,6 +31,7 @@ from contract_analyzer.core.errors import ProviderError, ProviderOutputError
 from contract_analyzer.core.prompts import EXTRACTION_PROMPT_VERSION
 from contract_analyzer.core.spans import Span
 from contract_analyzer.core.terms import FIELD_SPECS, TermsPayload, ground_terms
+from contract_analyzer.core.usage import Usage
 from contract_analyzer.embeddings.types import Embedder
 from contract_analyzer.llm.pricing import cost_usd
 from contract_analyzer.llm.types import (
@@ -67,6 +68,14 @@ class _TokenCount:
 
     async def add(self, tokens: int) -> None:
         self.total += tokens
+
+
+@dataclass
+class _UsageCount:
+    total: Usage = field(default_factory=Usage)
+
+    async def add(self, usage: Usage) -> None:
+        self.total += usage
 
 
 async def run_extraction(
@@ -151,6 +160,7 @@ async def _extract_case(
     }
     recorder = _RecordingChat(chat)
     embedding = _TokenCount()
+    spent = _UsageCount()
     started = time.perf_counter()
     try:
         outcome = await extract_terms(
@@ -159,21 +169,19 @@ async def _extract_case(
             max_input_tokens=limits.max_input_tokens,
             max_output_tokens=limits.max_output_tokens,
             find_excerpts=_indexing_excerpt_finder(case, retriever, embedding),
+            on_usage=spent.add,
         )
     except ProviderError as e:
-        return row | {
+        failed = {
             "error": f"{type(e).__name__}: {e}",
             "latency_ms": _elapsed_ms(started),
             "replies": [_reply_record(reply, case.text) for reply in recorder.replies],
         }
+        return row | _cost(chat.model, spent.total) | failed
     matched, extracted = party_matches(case, outcome.terms)
-    cost = cost_usd(chat.model, outcome.usage)
-    return row | {
+    finished = {
         "strategy": outcome.strategy.value,
         "attempts": outcome.attempts,
-        "input_tokens": outcome.usage.input_tokens,
-        "output_tokens": outcome.usage.output_tokens,
-        "cost_usd": float(cost) if cost is not None else None,
         "latency_ms": _elapsed_ms(started),
         "embedding_tokens": embedding.total,
         "unverified": sorted({issue.field for issue in outcome.unverified}),
@@ -182,6 +190,7 @@ async def _extract_case(
         "replies": [_reply_record(reply, case.text) for reply in recorder.replies],
         "grades": [asdict(grade) for grade in grade_case(case, outcome.terms)],
     }
+    return row | _cost(chat.model, outcome.usage) | finished
 
 
 class _RecordingChat:
@@ -256,6 +265,15 @@ def _indexing_excerpt_finder(
         return await search(queries)
 
     return find
+
+
+def _cost(model: str, usage: Usage) -> dict[str, Any]:
+    cost = cost_usd(model, usage)
+    return {
+        "input_tokens": usage.input_tokens,
+        "output_tokens": usage.output_tokens,
+        "cost_usd": float(cost) if cost is not None else None,
+    }
 
 
 def _elapsed_ms(started: float) -> int:

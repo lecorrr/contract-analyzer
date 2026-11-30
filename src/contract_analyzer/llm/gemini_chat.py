@@ -57,12 +57,15 @@ class GeminiChatModel:
             )
         except (genai_errors.APIError, *TRANSPORT_ERRORS) as e:
             raise _provider_error(e) from e
-        _check_finish(response)
+        usage = _usage(response.usage_metadata)
+        _check_finish(response, usage)
         try:
             value = schema.model_validate_json(response.text or "")
         except pydantic.ValidationError as e:
-            raise ProviderOutputError(f"gemini: reply does not match the schema: {e}") from e
-        return Structured(value, _usage(response.usage_metadata))
+            raise ProviderOutputError(
+                f"gemini: reply does not match the schema: {e}", usage=usage
+            ) from e
+        return Structured(value, usage)
 
     async def stream_turn(
         self,
@@ -178,14 +181,14 @@ def _parts(response: types.GenerateContentResponse) -> list[types.Part]:
     return list(content.parts or []) if content is not None else []
 
 
-def _check_finish(response: types.GenerateContentResponse) -> None:
+def _check_finish(response: types.GenerateContentResponse, usage: Usage) -> None:
     if not response.candidates:
         feedback = response.prompt_feedback
         reason = feedback.block_reason if feedback is not None else None
-        raise ProviderOutputError(f"gemini: no candidates (block reason: {reason})")
+        raise ProviderOutputError(f"gemini: no candidates (block reason: {reason})", usage=usage)
     finish = response.candidates[0].finish_reason
     if finish is not None and finish is not types.FinishReason.STOP:
-        raise ProviderOutputError(f"gemini: generation stopped with {finish.value}")
+        raise ProviderOutputError(f"gemini: generation stopped with {finish.value}", usage=usage)
 
 
 def _usage(metadata: types.GenerateContentResponseUsageMetadata | None) -> Usage:

@@ -1,3 +1,6 @@
+from contract_analyzer.core.usage import Usage
+
+
 class ContractAnalyzerError(Exception):
     """Base class for every error this package raises on purpose."""
 
@@ -36,4 +39,11 @@ class ProviderError(ContractAnalyzerError):
 
 
 class ProviderOutputError(ProviderError):
-    """The provider answered, but the answer is unusable (invalid JSON, refusal, cut off)."""
+    """The provider answered, but the answer is unusable (invalid JSON, refusal, cut off).
+
+    usage is what the answer cost, as the provider charges for it all the same.
+    """
+
+    def __init__(self, message: str, *, usage: Usage | None = None) -> None:
+        super().__init__(message)
+        self.usage = usage or Usage()

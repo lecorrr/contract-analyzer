@@ -4,11 +4,13 @@ from typing import Literal
 
 import anthropic
 import pydantic
-from anthropic import AsyncAnthropic
+from anthropic import AsyncAnthropic, transform_schema
 from anthropic.types import (
     AssistantMessageParam,
     ContentBlockParam,
+    JSONOutputFormatParam,
     MessageParam,
+    OutputConfigParam,
     TextBlockParam,
     ToolChoiceAutoParam,
     ToolChoiceNoneParam,
@@ -51,25 +53,32 @@ class AnthropicChatModel:
         schema: type[M],
         max_output_tokens: int,
     ) -> Structured[M]:
+        # The same request messages.parse() sends, but validated here, so that a reply that
+        # cannot be used still reports what it cost.
+        output_format = JSONOutputFormatParam(type="json_schema", schema=transform_schema(schema))
         try:
-            message = await self._client.messages.parse(
+            message = await self._client.messages.create(
                 model=self.model,
                 max_tokens=max_output_tokens,
                 system=system,
                 messages=_to_anthropic(messages),
-                output_format=schema,
+                output_config=OutputConfigParam(format=output_format),
             )
-        except pydantic.ValidationError as e:
-            raise ProviderOutputError(
-                f"anthropic: reply does not match the schema (cut off at max_tokens?): {e}"
-            ) from e
         except anthropic.APIError as e:
             raise _provider_error(e) from e
+        usage = _usage(message.usage)
         if message.stop_reason == "refusal":
-            raise ProviderOutputError("anthropic refused to answer")
-        if message.parsed_output is None:
-            raise ProviderOutputError("anthropic: reply has no structured output")
-        return Structured(message.parsed_output, _usage(message.usage))
+            raise ProviderOutputError("anthropic refused to answer", usage=usage)
+        text = "".join(block.text for block in message.content if block.type == "text")
+        try:
+            value = schema.model_validate_json(text)
+        except pydantic.ValidationError as e:
+            raise ProviderOutputError(
+                f"anthropic: reply does not match the schema (stopped at {message.stop_reason}):"
+                f" {e}",
+                usage=usage,
+            ) from e
+        return Structured(value, usage)
 
     async def stream_turn(
         self,
