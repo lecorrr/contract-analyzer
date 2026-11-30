@@ -190,22 +190,25 @@ make eval            # confirm on the 30 test contracts
 uv run python -m evals.run retrieval
 ```
 
-The two latest runs with `gpt-5.4-mini`, November 2026:
+The extraction prompt was revised three times on the development set, then run twice on
+the test set. With `gpt-5.4-mini`, November 2026, the first prompt against the revised one:
 
-| measure | run 4 | run 5 |
-|---|---|---|
-| Party names the lawyers also named | 67 of 67 | 67 of 68 |
-| Governing law, correct value | 24 of 24 | 24 of 24 |
-| Agreement date, correct value | 25 of 28 | 25 of 28 |
-| Effective date, correct value | 15 of 18 | 15 of 18 |
-| Notice period, correct value | 4 of 4 | 4 of 4 |
-| Labelled clauses found | 60 of 70 | 63 of 70 |
-| Clause findings the lawyers also marked | 60 of 78 | 63 of 85 |
+| measure | v1, run 4 | v1, run 5 | v4, run 6 | v4, run 7 |
+|---|---|---|---|---|
+| Party names the lawyers also named | 67 of 67 | 67 of 68 | 67 of 67 | 63 of 63 |
+| Governing law, correct value | 24 of 24 | 24 of 24 | 24 of 24 | 24 of 24 |
+| Agreement date, correct value | 25 of 28 | 25 of 28 | 26 of 28 | 25 of 28 |
+| Effective date, correct value | 15 of 18 | 15 of 18 | 14 of 18 | 14 of 18 |
+| Notice period, correct value | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 |
+| Labelled clauses found | 60 of 70 | 63 of 70 | 60 of 70 | 62 of 70 |
+| Clause findings the lawyers also marked | 60 of 78 | 63 of 85 | 60 of 74 | 62 of 74 |
+| Fields reported where the lawyers marked nothing | 30 | 33 | 23 | 19 |
 
 Retrieval puts a labelled passage in the top 8 chunks for 181 of 201 labelled fields. A run
 over the 30 contracts costs $0.13 to $0.27, depending on OpenAI's prompt cache.
 [evals/README.md](evals/README.md) explains the graders and has every field with its
-interval, what the failures show, and the two grounding bugs that the first runs found.
+interval, how the prompt was tuned, what the failures show, and the grounding bugs the runs
+found.
 
 ## License
 

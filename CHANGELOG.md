@@ -7,14 +7,15 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Results of five evaluation runs with `gpt-5.4-mini` in `evals/results/`, summarized in
-  both READMEs with what the failures show.
+- Evaluation results in `evals/results/`: seven extraction runs on the test set and four on
+  the development set, one per prompt version, with `gpt-5.4-mini`, and a retrieval run.
+  Both READMEs summarize them with what the failures show.
 - A development set of 50 CUAD contracts outside the test split, for tuning prompts
   (`make eval SET=dev`); result files and reports name the set they come from.
 
 ### Changed
 
-- Extraction prompt `extraction-v4`, tuned over three versions on the development set.
+- Extraction prompt `extraction-v4`, revised three times on the development set.
   Field definitions say what does not count where the model over-reported: an extension
   both parties must agree to is not auto-renewal; a notice asking for an extension is not
   notice to stop a renewal; termination by mutual agreement, for a breach or on an event,
