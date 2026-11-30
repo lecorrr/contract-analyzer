@@ -152,9 +152,12 @@ class ContractService:
 
     async def delete(self, tenant_id: uuid.UUID, contract_id: uuid.UUID) -> None:
         async with tenant_session(self._sessionmaker, tenant_id) as session:
-            if not await contracts_db.delete_contract(session, contract_id):
-                raise NotFoundError("contract not found")
+            deleted = await contracts_db.delete_contract(session, contract_id)
+        # Also when the row is gone already: a retry then removes the vectors that a failed
+        # first attempt left in the index.
         await self._retriever.remove_contract(tenant_id, contract_id)
+        if not deleted:
+            raise NotFoundError("contract not found")
 
     async def request_extraction(
         self, tenant_id: uuid.UUID, contract_id: uuid.UUID, provider: str | None

@@ -4,8 +4,10 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+from qdrant_client import models as qm
 
 from contract_analyzer.core import webhook_signing
+from contract_analyzer.core.errors import ServiceUnavailableError
 from contract_analyzer.core.terms import QuotedText
 from tests.factories import CONTRACT_TEXT, terms_payload
 from tests.integration.conftest import Harness, Tenant
@@ -190,6 +192,39 @@ async def test_unreadable_uploads_are_refused_with_a_problem(harness: Harness, d
     assert response.status_code == 422
     assert response.headers["content-type"] == "application/problem+json"
     assert response.json()["code"] == "invalid_input"
+
+
+async def vector_count(harness: Harness, contract_id: str) -> int:
+    contract = qm.FieldCondition(key="contract_id", match=qm.MatchValue(value=contract_id))
+    result = await harness.container.qdrant.count(
+        harness.container.settings.qdrant_collection,
+        count_filter=qm.Filter(must=[contract]),
+        exact=True,
+    )
+    return result.count
+
+
+async def test_a_delete_that_failed_at_the_index_is_finished_by_a_retry(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant = await harness.tenant()
+    contract_id = await create_ready_contract(harness, tenant)
+    url = f"/v1/contracts/{contract_id}"
+    retriever = harness.container.retriever
+    working = retriever.remove_contract
+
+    async def unavailable(*_ids: object) -> None:
+        raise ServiceUnavailableError("the search index is unavailable")
+
+    indexed = await vector_count(harness, contract_id)
+    monkeypatch.setattr(retriever, "remove_contract", unavailable)
+    first = await harness.client.delete(url, headers=tenant.headers)
+    monkeypatch.setattr(retriever, "remove_contract", working)
+    second = await harness.client.delete(url, headers=tenant.headers)
+
+    assert indexed > 0
+    assert (first.status_code, second.status_code) == (503, 404)
+    assert await vector_count(harness, contract_id) == 0
 
 
 @pytest.mark.parametrize("settings_overrides", [{"max_upload_mb": 1}])
