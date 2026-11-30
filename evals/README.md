@@ -97,6 +97,13 @@ as "11/4/10", was refused because the quote does not contain "2010". Grounding t
 replies of the v1 and v2 development runs again, with no model call, turns three such
 refusals into correct dates; the test runs have none.
 
+Reading the v4 failures found a gap as well: a numbered section heading, such as "11.3
+Termination Upon Certain Changes of Control", was accepted as the evidence for a clause.
+Grounding refuses it since `7387c6c`. On the stored replies of every run, that changes the
+six clause findings, out of 978, that rested on a heading and nothing else; in run 7 they
+are one correct change-of-control find and one wrong one. The tables below show the runs as
+they were recorded, before this rule.
+
 ### Tuning the prompt on the development set
 
 Each version was run once over the development set, and each run was compared with the one
