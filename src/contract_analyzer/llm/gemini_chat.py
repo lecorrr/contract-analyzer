@@ -46,7 +46,9 @@ class GeminiChatModel:
         config = types.GenerateContentConfig(
             system_instruction=system,
             response_mime_type="application/json",
-            response_schema=schema,
+            # As JSON Schema: response_schema=schema would convert it to Gemini's OpenAPI-style
+            # schema, which has no additionalProperties, and the API refuses a strict model.
+            response_json_schema=schema.model_json_schema(),
             max_output_tokens=max_output_tokens,
         )
         try:

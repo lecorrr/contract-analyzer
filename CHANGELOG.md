@@ -49,6 +49,9 @@ follow [Semantic Versioning](https://semver.org/).
 - A damaged DOCX or PDF is refused as unreadable with a 400 instead of failing with a 500.
 - A section heading alone is no longer accepted as the evidence for a clause.
 - Deleting a contract again removes the search vectors that a failed first delete left.
+- Extraction with Gemini failed with HTTP 400. The SDK converted the reply schema to
+  Gemini's OpenAPI-style schema, which has no `additionalProperties`; the schema is now sent
+  as JSON Schema.
 
 ## [0.1.0] - 2026-11-28
 

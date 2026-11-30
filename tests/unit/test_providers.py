@@ -19,6 +19,7 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel
 
 from contract_analyzer.core.errors import ProviderError, ProviderOutputError
+from contract_analyzer.core.terms import TermsPayload
 from contract_analyzer.llm.anthropic_chat import AnthropicChatModel
 from contract_analyzer.llm.gemini_chat import GeminiChatModel
 from contract_analyzer.llm.openai_chat import OpenAIChatModel
@@ -32,6 +33,7 @@ from contract_analyzer.llm.types import (
     TurnComplete,
     Usage,
 )
+from tests.factories import terms_payload
 
 
 class Verdict(BaseModel):
@@ -511,6 +513,26 @@ class TestGemini:
         assert result.usage == Usage(70, 20, 20)
         assert recorder.paths[-1].endswith("gemini-3.5-flash:generateContent")
         assert recorder.body["generationConfig"]["responseMimeType"] == "application/json"
+
+    async def test_the_extraction_schema_is_sent_as_json_schema(self) -> None:
+        # The SDK turns a pydantic model into Gemini's OpenAPI-style schema, where
+        # additionalProperties does not exist; the API refused the extraction schema with a 400.
+        payload = terms_payload()
+        recorder = Recorder(
+            lambda _: reply(200, gemini_response([{"text": payload.model_dump_json()}]))
+        )
+
+        result = await gemini_model(recorder).generate_structured(
+            system="Extract.",
+            messages=[Message.user("Text")],
+            schema=TermsPayload,
+            max_output_tokens=4000,
+        )
+
+        config = recorder.body["generationConfig"]
+        assert "responseSchema" not in config
+        assert config["responseJsonSchema"] == TermsPayload.model_json_schema()
+        assert result.value == payload
 
     async def test_a_reply_cut_off_at_the_token_limit_is_an_output_error(self) -> None:
         recorder = Recorder(
