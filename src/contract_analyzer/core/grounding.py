@@ -3,6 +3,7 @@ import re
 from contract_analyzer.core.spans import Span
 
 _ELLIPSIS = re.compile(r"\.{3,}|…")
+MIN_QUOTE_CHARS = 12
 
 
 def normalize(text: str) -> str:
@@ -31,7 +32,11 @@ class NormalizedText:
 
 
 def locate_quote(
-    document: NormalizedText, quote: str, *, min_chars: int = 12, max_gap: int = 2000
+    document: NormalizedText,
+    quote: str,
+    *,
+    min_chars: int = MIN_QUOTE_CHARS,
+    max_gap: int = 2000,
 ) -> Span | None:
     """Find a quote in the document and return its span in the original text.
 

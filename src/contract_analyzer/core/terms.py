@@ -1,10 +1,16 @@
+import re
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
-from contract_analyzer.core.grounding import NormalizedText, locate_quote, normalize
+from contract_analyzer.core.grounding import (
+    MIN_QUOTE_CHARS,
+    NormalizedText,
+    locate_quote,
+    normalize,
+)
 from contract_analyzer.core.periods import stated_days
 
 
@@ -220,6 +226,15 @@ _MIN_YEAR, _MAX_YEAR = 1900, 2200
 _MAX_NOTICE_DAYS = 3650
 _MAX_PLACE_CHARS = 120
 _MAX_PARTY_CHARS = 200
+# A date often stands on its own line; the shortest, "May 1, 2000", has eight letters and digits.
+_MIN_DATE_QUOTE_CHARS = 8
+# A legal form a model may add to a name although its quote leaves it out.
+_LEGAL_FORM = re.compile(
+    r"[\s,]+(?:inc|incorporated|corp|corporation|co|company|llc|l\.l\.c|ltd|limited|plc|llp"
+    r"|lp|l\.p|gmbh|ag|s\.?a|n\.?v|b\.?v)\.?$",
+    re.IGNORECASE,
+)
+_MIN_NAME_CHARS = 4
 
 
 class _Grounder:
@@ -228,11 +243,17 @@ class _Grounder:
         self._document = NormalizedText(text)
         self.issues: list[GroundingIssue] = []
 
-    def evidence(self, field: str, quote: str | None) -> Evidence | None:
+    def evidence(
+        self, field: str, quote: str | None, *, min_chars: int = MIN_QUOTE_CHARS
+    ) -> Evidence | None:
         if quote is None or not quote.strip():
             self.issues.append(GroundingIssue(field, "the quote is missing", None))
             return None
-        span = locate_quote(self._document, quote)
+        if len(normalize(quote)) < min_chars:
+            reason = "the quote is too short to check; quote the whole sentence"
+            self.issues.append(GroundingIssue(field, reason, quote))
+            return None
+        span = locate_quote(self._document, quote, min_chars=min_chars)
         if span is None:
             self.issues.append(GroundingIssue(field, "the quote is not in the contract", quote))
             return None
@@ -254,7 +275,7 @@ class _Grounder:
                 field, f"{value.isoformat()} is outside {_MIN_YEAR}-{_MAX_YEAR}", item.quote
             )
             return Finding(FindingStatus.UNVERIFIED)
-        evidence = self.evidence(field, item.quote)
+        evidence = self.evidence(field, item.quote, min_chars=_MIN_DATE_QUOTE_CHARS)
         if evidence is None:
             return Finding(FindingStatus.UNVERIFIED)
         if year_in_quote and str(value.year) not in evidence.text:
@@ -313,12 +334,21 @@ class _Grounder:
             evidence = self.evidence("parties", item.quote)
             if evidence is None:
                 continue
-            if key not in normalize(evidence.text):
+            if not _name_in_quote(name, evidence.text):
                 self.reject("parties", f"{name!r} does not appear in the quote", item.quote)
                 continue
             role = " ".join(item.role.split()) if item.role else None
             parties[key] = Party(name, role or None, evidence)
         return tuple(parties.values())
+
+
+def _name_in_quote(name: str, quote: str) -> bool:
+    """The name is in the quote, or is once a legal form the quote leaves out is removed."""
+    quoted = normalize(quote)
+    if normalize(name) in quoted:
+        return True
+    core = normalize(_LEGAL_FORM.sub("", name))
+    return len(core) >= _MIN_NAME_CHARS and core in quoted
 
 
 def ground_terms(payload: TermsPayload, text: str) -> GroundedTerms:

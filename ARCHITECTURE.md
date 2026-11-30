@@ -31,10 +31,13 @@ Dependencies point down this list; `make check` enforces it with import-linter.
    model returns `TermsPayload` as structured output: a value and a verbatim quote per
    field.
 4. **Ground**. Each quote is located in the document, ignoring case, punctuation and
-   whitespace, with `...` allowed between parts. The value must agree with its quote (a
-   date's year appears in it, a place is named in it, a notice period is one it states). A
-   field that fails is sent back once with the reason; if it fails again it is stored as
-   `unverified`, never as found.
+   whitespace, with `...` allowed between parts. A quote needs at least 12 letters and
+   digits so that it cannot match by chance; a date needs 8, because it often stands alone
+   on a line ("May 1, 2000"). The value must agree with its quote (a date's year appears in
+   it, a place is named in it, a notice period is one it states, a party's name is in it
+   apart from a legal form such as "Inc." that the quote leaves out). A field that fails is
+   sent back once with the reason; if it fails again it is stored as `unverified`, never as
+   found.
 5. **Save and notify**. Terms are stored with the character offsets of their evidence, in
    the same transaction as the webhook outbox rows. `deliver_webhook` sends them at once; a
    cron job every 30 seconds retries what is due (30 s, 2 min, 10 min, 1 h, 6 h).

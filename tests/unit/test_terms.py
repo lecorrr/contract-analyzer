@@ -56,6 +56,40 @@ def test_a_quote_that_is_not_in_the_contract_leaves_the_field_unverified() -> No
     assert "not in the contract" in grounded.issues[0].reason
 
 
+def test_a_date_quoted_on_its_own_is_enough_for_a_date() -> None:
+    payload = terms_payload(agreement_date=QuotedText(value="2024-03-01", quote="March 1, 2024"))
+
+    grounded = ground_terms(payload, CONTRACT_TEXT)
+
+    assert grounded.issues == ()
+    evidence = grounded.terms.agreement_date.evidence
+    assert evidence is not None
+    assert evidence.text == "March 1, 2024"
+
+
+def test_a_date_quoted_on_its_own_must_still_be_in_the_contract() -> None:
+    payload = terms_payload(agreement_date=QuotedText(value="2014-06-25", quote="June 25, 2014"))
+
+    grounded = ground_terms(payload, CONTRACT_TEXT)
+
+    assert grounded.terms.agreement_date.status is FindingStatus.UNVERIFIED
+    assert grounded.issues[0].reason == "the quote is not in the contract"
+
+
+@pytest.mark.parametrize(
+    ("field", "item"),
+    [
+        ("governing_law", QuotedText(value="New York", quote="New York")),
+        ("agreement_date", QuotedText(value="2024-03-01", quote="3/1/2024")),
+    ],
+)
+def test_a_quote_too_short_to_check_is_refused_as_too_short(field: str, item: QuotedText) -> None:
+    grounded = ground_terms(terms_payload(**{field: item}), CONTRACT_TEXT)
+
+    assert getattr(grounded.terms, field).status is FindingStatus.UNVERIFIED
+    assert grounded.issues[0].reason == "the quote is too short to check; quote the whole sentence"
+
+
 def test_a_value_that_its_own_quote_does_not_contain_is_refused() -> None:
     payload = terms_payload(
         governing_law=QuotedText(
@@ -157,3 +191,24 @@ def test_parties_are_deduplicated_and_must_appear_in_their_quote() -> None:
 
     assert [party.name for party in grounded.terms.parties] == ["Acme Corporation"]
     assert grounded.issues[0].reason == "'Initech Inc' does not appear in the quote"
+
+
+def test_a_party_name_with_a_legal_form_its_quote_leaves_out_is_kept() -> None:
+    quote = 'between Acme Corporation, a Delaware corporation ("Supplier")'
+    party = PartyFinding(name="Acme Corporation, Inc.", role="Supplier", quote=quote)
+
+    grounded = ground_terms(terms_payload(parties=[party]), CONTRACT_TEXT)
+
+    assert grounded.issues == ()
+    assert [party.name for party in grounded.terms.parties] == ["Acme Corporation, Inc."]
+
+
+@pytest.mark.parametrize("name", ["The Company", "Initech, Inc."])
+def test_dropping_a_legal_form_lets_no_other_name_through(name: str) -> None:
+    quote = 'Globex LLC, a New York limited liability company ("Buyer")'
+    party = PartyFinding(name=name, role=None, quote=quote)
+
+    grounded = ground_terms(terms_payload(parties=[party]), CONTRACT_TEXT)
+
+    assert grounded.terms.parties == ()
+    assert grounded.issues[0].reason == f"{name!r} does not appear in the quote"

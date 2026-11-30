@@ -3,6 +3,22 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Evaluation results keep every model reply, with the quotes grounding rejected and why,
+  and each grade's value and quote next to the lawyers' text.
+
+### Fixed
+
+- A date quoted on its own, such as "June 25, 2014", is accepted as evidence. A quote too
+  short to check is reported as too short rather than as missing from the contract, so the
+  retry can correct it.
+- A party name with a legal form its quote leaves out, such as "Centrack International,
+  Inc.", is no longer rejected.
+- `make` targets ignore a global `PYTHONPATH`, such as the one a sourced ROS 2 setup sets.
+
 ## [0.1.0] - 2026-11-28
 
 ### Added
